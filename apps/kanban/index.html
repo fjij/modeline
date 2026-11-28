@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kanban</title>
+  <link data-trunk rel="rust" data-wasm-opt="z">
+  <style>
+    :root { color-scheme: light dark; --bg: #f4f4f5; --card: #ffffff; --text: #18181b; --accent: #3b82f6; --selection: #dbeafe; }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #0f0f11; --card: #27272a; --text: #e4e4e7; --accent: #60a5fa; --selection: #1e3a5f; }
+    }
+    html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); }
+    #board { display: block; width: 100vw; height: 100vh; touch-action: none; }
+    #editor {
+      /* Text sits where the canvas draws it: 10px in, 8px down, wrapping before the × button. */
+      position: fixed; display: none; box-sizing: border-box; margin: 0; padding: 6px 28px 6px 8px;
+      resize: none; overflow: hidden; font: 14px/20px system-ui, -apple-system, sans-serif; color: var(--text); background: var(--selection);
+      border: 2px solid var(--accent); border-radius: 6px; outline: none;
+    }
+    #keymap {
+      position: fixed; inset: 0; margin: auto; width: min(640px, calc(100vw - 32px)); height: min(600px, calc(100vh - 32px));
+      display: none; flex-direction: column; gap: 8px; box-sizing: border-box; padding: 12px;
+      font: 13px system-ui, -apple-system, sans-serif; color: var(--text); background: var(--card);
+      border-radius: 10px; box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    }
+    #keymap-text {
+      flex: 1; resize: none; box-sizing: border-box; padding: 8px; font: 13px ui-monospace, monospace;
+      color: var(--text); background: var(--bg); border: 1px solid #8884; border-radius: 6px; outline: none;
+    }
+    #keymap-hint { opacity: 0.6; }
+    #keymap-error { color: #ef4444; min-height: 1.2em; }
+  </style>
+</head>
+<body>
+  <canvas id="board"></canvas>
+  <textarea id="editor" rows="1" autocomplete="off" spellcheck="false"></textarea>
+  <div id="keymap">
+    <div id="keymap-hint">Keymap · Ctrl+Enter to save · Esc to cancel</div>
+    <textarea id="keymap-text" spellcheck="false"></textarea>
+    <div id="keymap-error"></div>
+  </div>
+</body>
+</html>

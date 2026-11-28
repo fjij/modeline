@@ -1,0 +1,139 @@
+/* The page around the canvas, for every app: the header, the command line, the menu, the plan's buttons and
+   the panel that edits the config. Trunk copies it in from each app's index.html. */
+/* The colours are the theme's: the app sets them on the root as variables, the same ones it draws its
+   canvas in. Until it has, the page is the system's own background. */
+:root { color-scheme: light dark; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg, Canvas); }
+:root { --ui-font: system-ui, -apple-system, sans-serif; --mono-font: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; --scale: 1; }
+#view { position: fixed; top: calc(44px * var(--scale)); left: 0; display: block; width: 100vw; height: calc(100vh - 44px * var(--scale)); outline: none; }
+/* Everything but the canvas grows with the config's font size. The canvas draws itself bigger. */
+#editor, #editor-line, #editor-mirror, #cmd-list, #cmdline, #bar, #plan-buttons, #menu, #keymap { zoom: var(--scale); }
+/* Sits inside the draft box the canvas draws, so its text lines up with drawn drafts. */
+#editor {
+  position: fixed; display: none; box-sizing: border-box; margin: 0; padding: 0; border: 0; outline: none;
+  resize: none; overflow: hidden; background: transparent; color: var(--text);
+  font: 12px/18px var(--mono-font); white-space: pre-wrap; overflow-wrap: anywhere;
+}
+/* Marks the line the editor's caret is on, from behind the editor. */
+#editor-line { position: fixed; display: none; pointer-events: none; background: var(--line); }
+/* Wraps text the way the editor does, to find how far down a place in it is. */
+#editor-mirror {
+  position: fixed; left: -9999px; top: 0; visibility: hidden; box-sizing: border-box;
+  font: 12px/18px var(--mono-font); white-space: pre-wrap; overflow-wrap: anywhere;
+}
+/* vim's command line, bottom left. */
+#cmdline {
+  position: fixed; left: 8px; bottom: 10px; width: min(640px, calc(100vw - 16px)); height: 26px; display: none;
+  align-items: center; gap: 2px; box-sizing: border-box; padding: 0 10px; background: var(--card);
+  border: 1px solid var(--border); border-radius: 6px; font: 13px var(--mono-font); color: var(--text);
+}
+#cmd { flex: 1; border: 0; outline: none; background: transparent; font: inherit; color: inherit; padding: 0; }
+/* The commands matching what's typed, just above the command line. */
+#cmd-list {
+  position: fixed; left: 8px; bottom: 40px; width: min(640px, calc(100vw - 16px)); display: none; box-sizing: border-box;
+  padding: 4px 0; background: var(--card); border: 1px solid var(--border); border-radius: 6px;
+  font: 13px var(--mono-font); color: var(--muted); max-height: min(60vh, 520px); overflow-y: auto;
+  /* The best match is the first, and sits at the bottom, beside what's typed. */
+  flex-direction: column-reverse;
+}
+#cmd-list div { flex: none; }
+/* What the command being typed takes, with the part being typed marked. */
+#cmd-list .usage { white-space: normal; }
+#cmd-list .usage:not(:only-child) { border-top: 1px solid var(--border); margin-top: 4px; padding-top: 4px; }
+#cmd-list .usage i { font-style: normal; margin-right: 1ch; }
+#cmd-list .usage u { text-decoration: none; font-weight: 600; color: var(--command); }
+/* What Tab would fill in, after what's typed. */
+#cmd-box { position: relative; flex: 1; display: flex; }
+#cmd-ghost { position: absolute; inset: 0; display: flex; align-items: center; white-space: pre; pointer-events: none; opacity: 0.4; }
+#cmd-ghost span:first-child { visibility: hidden; }
+#cmd-list div { padding: 2px 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default; }
+/* The keys that run a command. */
+#cmd-list span { float: right; margin-left: 2ch; color: var(--text); opacity: 0.6; }
+#cmd-list b { display: inline-block; min-width: 18ch; margin-right: 1ch; font-weight: 600; color: var(--text); }
+#cmd-list img { width: 14px; height: 14px; border-radius: 50%; vertical-align: -2px; margin-right: 6px; outline: 1px solid color-mix(in srgb, var(--text) 20%, transparent); }
+#cmd-list .on { background: var(--selection); }
+#cmd-list [data-name]:hover { background: #8882; }
+/* How far along a refresh is, under the header. */
+#progress { position: fixed; top: calc(44px * var(--scale) - 2px); left: 0; height: 2px; width: 0; background: var(--command); transition: width 0.2s; pointer-events: none; }
+/* The right-click menu. */
+#menu {
+  position: fixed; display: none; min-width: 180px; box-sizing: border-box; padding: 4px 0; background: var(--card);
+  border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+  font: 13px var(--ui-font); color: var(--text); user-select: none;
+}
+#menu div { display: flex; justify-content: space-between; gap: 24px; padding: 4px 12px; cursor: default; }
+/* The keys that do the same. */
+#menu span { font: 12px var(--mono-font); opacity: 0.5; pointer-events: none; }
+/* Buttons for the mouse, top right. */
+/* The header: where you are, and buttons for the mouse. The canvas sits under it. */
+#bar {
+  position: fixed; top: 0; left: 0; right: 0; height: 44px; display: flex; align-items: center; gap: 2px; box-sizing: border-box;
+  padding: 0 12px; background: var(--bg); border-bottom: 1px solid var(--border); user-select: none;
+  font: 13px var(--ui-font); color: var(--text); white-space: nowrap;
+}
+#bar-title { margin: 0 10px 0 8px; font-size: 15px; font-weight: 600; }
+#bar-summary { flex: 1; overflow: hidden; text-overflow: ellipsis; opacity: 0.6; }
+/* A faint ring, so a picture close to the background's colour still stands out from it. */
+#bar-avatar { width: 18px; height: 18px; border-radius: 50%; margin: 0 6px 0 10px; outline: 1px solid color-mix(in srgb, var(--text) 20%, transparent); }
+#bar-login { opacity: 0.6; }
+#bar button {
+  width: 28px; height: 26px; padding: 0; display: grid; place-items: center; color: var(--text); background: transparent;
+  border: 1px solid transparent; border-radius: 6px; cursor: pointer; opacity: 0.7;
+}
+#bar svg {
+  width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+  pointer-events: none;
+}
+#bar button:hover { background: var(--card); border-color: var(--border); opacity: 1; }
+#bar button:active { background: var(--selection); }
+#bar button.busy { opacity: 0.5; }
+#bar button:disabled { opacity: 0.25; pointer-events: none; }
+#bar button.busy svg { animation: turn 0.8s linear infinite; }
+@keyframes turn { to { transform: rotate(360deg); } }
+#menu div:hover { background: var(--selection); }
+/* The name of a setting, over its choices. */
+#menu p { margin: 4px 0 0; padding: 6px 12px 2px; border-top: 1px solid var(--border); font-size: 11px; font-weight: 600; opacity: 0.6; }
+/* The plan's buttons, at the bottom right of its box. */
+#plan-buttons { position: fixed; display: none; gap: 8px; user-select: none; font: 13px var(--ui-font); }
+#plan-buttons button {
+  height: 28px; padding: 0 14px; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border);
+  border-radius: 6px; cursor: pointer;
+}
+#plan-buttons button:hover { background: var(--card); border-color: #8886; }
+#plan-buttons [data-do=write] { color: var(--on-fill); background: var(--good); border-color: var(--good); font-weight: 600; }
+#plan-buttons [data-do=write]:hover { filter: brightness(0.9); }
+/* The key that does the same. */
+#plan-buttons kbd { margin-left: 4px; font: 12px var(--mono-font); opacity: 0.6; }
+#keymap {
+  position: fixed; inset: 0; margin: auto; width: min(640px, calc(100vw - 32px)); height: min(600px, calc(100vh - 32px));
+  display: none; flex-direction: column; gap: 8px; box-sizing: border-box; padding: 12px;
+  font: 13px var(--ui-font); color: var(--text); background: var(--card);
+  border-radius: 10px; box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+}
+/* The config's text: line numbers, then the text painted behind a see-through editor. */
+#keymap-edit {
+  flex: 1; min-height: 0; display: flex; overflow: hidden; font: 13px/19px var(--mono-font);
+  background: var(--bg); border: 1px solid #8884; border-radius: 6px;
+}
+#keymap-nums { margin: 0; padding: 8px 8px 8px 10px; min-width: 2ch; overflow: hidden; font: inherit; text-align: right; color: #8889; user-select: none; }
+#keymap-nums b { color: var(--bad); }
+#keymap-code { position: relative; flex: 1; min-width: 0; }
+#keymap-paint, #keymap-text {
+  position: absolute; inset: 0; box-sizing: border-box; margin: 0; padding: 8px 8px 8px 0; border: 0; font: inherit; white-space: pre;
+}
+#keymap-paint { overflow: hidden; pointer-events: none; color: var(--text); }
+#keymap-paint .comment { color: var(--comment); }
+#keymap-paint .command { color: var(--command); font-weight: 600; }
+#keymap-paint .keys { color: var(--keys); }
+#keymap-paint .title { color: var(--title); }
+#keymap-text { resize: none; outline: none; overflow: auto; background: transparent; color: transparent; caret-color: var(--text); }
+#keymap-hint { opacity: 0.6; }
+#keymap-error { color: var(--bad); min-height: 1.2em; }
+#keymap-foot { display: flex; align-items: center; gap: 8px; }
+#keymap-foot #keymap-error { flex: 1; }
+#keymap-foot button {
+  height: 28px; padding: 0 14px; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border);
+  border-radius: 6px; cursor: pointer;
+}
+#keymap-foot button:hover { border-color: #8886; }
+#keymap-foot [data-do=save] { color: var(--on-fill); background: var(--good); border-color: var(--good); font-weight: 600; }

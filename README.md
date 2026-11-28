@@ -1,0 +1,49 @@
+# Vim-style work apps
+
+Three small web apps you drive from the keyboard, the way you drive vim. Each is Rust compiled to WebAssembly and
+draws itself on a canvas. They run in your browser against a local dev server; nothing is hosted.
+
+- **Review** (`apps/review`): review GitHub pull requests. An inbox of your notifications and saved searches,
+  then a PR's conversation and diff with comments, approvals and merges.
+- **Jira** (`apps/jira`): Jira boards. Your own views as tabs, each a list or a board, with issues you can move,
+  assign, edit and create. See `apps/jira/README.md` for the local proxy it needs.
+- **Kanban** (`apps/kanban`): a kanban board kept in your browser.
+
+What they share:
+
+- **Vim keys, or standard ones.** `:` lists and runs commands, `?` lists keys, and `:config` edits a config file
+  of views, key bindings, fonts and theme. The mouse works everywhere too.
+- **Nothing is written until you say so.** Changes to GitHub or Jira are staged, can be undone, and are sent
+  with `:w` only after a plan of the calls is shown and confirmed.
+
+## Run one
+
+You need [Nix](https://nixos.org) with flakes, which provides Rust and [trunk](https://github.com/trunk-rs/trunk).
+
+```sh
+cd apps/review
+nix develop ../.. --command trunk serve --release --address 127.0.0.1 --port 8081
+```
+
+Then open http://127.0.0.1:8081/. The review app asks for a GitHub token the first time: `:token <token>`. The
+Jira app needs its proxy running first; its README says how.
+
+## Layout
+
+- `apps/` holds the three apps.
+- `crates/vimkeys` parses key bindings and tracks key sequences and undo history.
+- `crates/vimui` holds what the apps share: canvas drawing, themes, rows and animation, markdown, the command
+  line, menus, the tab strip and the write plan.
+- `tests/browser` holds browser smoke tests that run the apps against fakes of GitHub and Jira.
+
+## Check a change
+
+```sh
+nix develop --command sh -c 'cargo test -q; cargo clippy -q --target wasm32-unknown-unknown'
+```
+
+`tests/browser/README.md` says how to run the browser tests.
+
+## License
+
+MIT. See `LICENSE`.
