@@ -352,8 +352,27 @@ pub fn draw_plan(ctx: &Ctx, f: &Frame, plan: &[(String, OpState)], cursor: usize
             line += &format!(" — {why}");
         }
         ctx.set_fill_style_str(if matches!(state, OpState::Failed(_)) { t.bad } else { t.text });
+        // The cursor's line is live: one too long for the plan goes round, to be read whole.
+        set_live((first + k == cursor).then(|| plan_cursor_since(cursor)));
         text_in(ctx, f, &line, x + PAD + 20.0, mid, w - 2.0 * PAD - 20.0);
+        set_live(None);
     }
+}
+
+thread_local! {
+    /// The plan's line the cursor was last drawn on, and when it came there.
+    static PLAN_CURSOR: Cell<(usize, f64)> = const { Cell::new((usize::MAX, 0.0)) };
+}
+
+/// How long the plan's cursor has been on line `cursor`, in milliseconds.
+fn plan_cursor_since(cursor: usize) -> f64 {
+    let now = js_sys::Date::now();
+    let (was, since) = PLAN_CURSOR.with(Cell::get);
+    if was != cursor {
+        PLAN_CURSOR.with(|at| at.set((cursor, now)));
+        return 0.0;
+    }
+    now - since
 }
 
 /// Rows that overlap the screen.
