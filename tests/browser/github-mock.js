@@ -77,6 +77,7 @@ async function routes(page) {
       { filename: 'docs/guide.md', previous_filename: 'docs/howto.md', status: 'renamed', additions: 1, deletions: 1, patch: '@@ -1,2 +1,2 @@\n # Guide\n-old line\n+new line' }] : []);
     if (p.endsWith('/comments') && !p.includes('/issues/')) return json(url.searchParams.get('page') === '1' ? [
       { id: 9, html_url: 'https://github.com/o/r/pull/1#discussion_r9', path: 'src/main.rs', line: 2, side: 'RIGHT', in_reply_to_id: null, created_at: ago(42), user: { login: 'bob', avatar_url: 'https://avatars.githubusercontent.com/u/bob' }, body: 'Related: [DEMO-1](u) and [PR](v)\n\nsome **bold** [l](u) and `code` [l2](u) and _it_ [l3](u)\n\nsee <https://x.y> ok, fixes https://github.com/o/r/pull/1 now' }] : []);
+    if (p.endsWith('/replies') && r.method() === 'POST') return json({ id: 99 }, 201);
     if (p.endsWith('/reviews') && r.method() === 'GET') return json(url.searchParams.get('page') === '1' ? [
       { user: { login: 'carol', avatar_url: 'https://avatars.githubusercontent.com/u/carol' }, body: 'Looks good, one nit.', state: 'APPROVED', submitted_at: '2026-11-18T10:00:00Z' },
       { user: { login: 'bob', avatar_url: 'https://avatars.githubusercontent.com/u/bob' }, body: 'Please rename the variable first. See https://example.com/x, or https://github.com/o/r/pull/7.', state: 'CHANGES_REQUESTED', submitted_at: '2026-11-18T10:30:00Z' },

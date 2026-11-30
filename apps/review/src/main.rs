@@ -1572,15 +1572,13 @@ impl App {
             // A thread listed under its review goes to where it is on the code. A reply starts from there.
             (Action::Open | Action::Reply, Row::Raised(t)) => {
                 if self.go_to_thread(key, t) && action == Action::Reply {
-                    // From its first line of text, so the reply quotes it.
-                    if let Some(said) = self.pr_rows.rows.iter().position(|&r| r == Row::Thread(t, 1)) {
-                        self.move_pr(key, said);
-                    }
-                    self.run(Action::Reply, None);
+                    self.reply_in_thread(key, t);
                 }
             }
             (Action::Resolve, _) => self.message = "Put the cursor on a comment on the code".into(),
-            // A reply quotes the selected lines, or the cursor's.
+            // A reply to a comment on the code goes in its thread. With lines selected, it quotes them instead.
+            (Action::Reply, Row::Thread(t, _)) if !visual => self.reply_in_thread(key, t),
+            // Any other reply quotes the selected lines, or the cursor's.
             (Action::Reply, Row::Thread(_, 1..) | Row::Note(_, 1..)) => {
                 let quote = self.quote(key, if visual { range } else { unit });
                 self.compose_message(key, &quote);
@@ -2213,6 +2211,24 @@ impl App {
             None => Inline { first, lines: (author, author), new: true, written, line, y, refold },
         };
         self.compose_at(key, None, None, Some(inline), text);
+    }
+
+    /// Starts a reply in thread `t`, under its last comment, or goes on with one that's waiting to be sent.
+    /// It's written where it will show, and sent with your other edits.
+    fn reply_in_thread(&mut self, key: &str, t: usize) {
+        let Some(path) = self.prs.get(key).and_then(|pr| Some(pr.reply_path(pr.threads.get(t)?.id))) else { return };
+        self.edits.rewrites.entry(path).or_insert(model::Rewrite { key: key.to_string(), body: String::new() });
+        self.pr_views.entry(key.to_string()).or_default().folds.boxes.remove(&Row::Thread(t, 0));
+        self.relayout();
+        // The reply is the thread's last comment: the cursor goes to its author's line, and it's edited there.
+        let (Some(pr), Some(view)) = (self.prs.get(key), self.pr_views.get(key)) else { return };
+        let measure = |style, scale, c| self.measurer.measure(style, scale, c);
+        let said = view::said(&pr.threads[t].comments, render::box_text_w(self.pr_w(), self.char_w), &view.folds.open(Row::Thread(t, 0)), &measure);
+        let Some(author) = said.iter().rposition(|(_, by)| by.is_some()) else { return };
+        let Some(row) = self.pr_rows.rows.iter().position(|&r| r == Row::Thread(t, author)) else { return };
+        self.pr_views.entry(key.to_string()).or_default().at.anchor = None;
+        self.move_pr(key, row);
+        self.edit_comment(key, Row::Thread(t, author), author);
     }
 
     /// Edits the PR's description, where it is. One with no words yet shows while it's edited.
@@ -3364,7 +3380,11 @@ impl App {
             Op::Subscribe { key, to, .. } => format!("{}    {key}    {}", to.verb(), title(key)),
             Op::Transition { key, to } => format!("{}    {key}    {}", to.verb(), title(key)),
             Op::Rewrite { key, path, .. } => {
-                let what = if path.contains("/comments/") || path.contains("/reviews/") { "edit comment" } else { "description" };
+                let what = match () {
+                    _ if path.ends_with("/replies") => "reply",
+                    _ if path.contains("/comments/") || path.contains("/reviews/") => "edit comment",
+                    _ => "description",
+                };
                 format!("{what}    {key}    {}", title(key))
             }
             Op::Resolve { key, to, .. } => format!("{} thread    {key}    {}", if *to { "resolve" } else { "unresolve" }, title(key)),
@@ -3561,7 +3581,7 @@ impl App {
         // The description shows as you've edited it.
         if let Some(pr) = self.prs.get_mut(&key) {
             let rewrites = &self.edits.rewrites;
-            pr.apply(|path| rewrites.get(path).map(|r| r.body.as_str()));
+            pr.apply(|path| rewrites.get(path).map(|r| r.body.as_str()), &self.inbox.me.login);
             let resolves = &self.edits.resolves;
             pr.settle(|node| resolves.get(node).map(|r| r.to));
         }
@@ -4771,8 +4791,12 @@ async fn execute(token: &str, op: &Op) -> Result<Op, String> {
             github::changed(&answer)
         }
         Op::Rewrite { path, body, .. } => {
-            // A review's message is replaced; everything else is patched.
-            let method = if path.contains("/reviews/") { "PUT" } else { "PATCH" };
+            // A reply is new; a review's message is replaced; everything else is patched.
+            let method = match () {
+                _ if path.ends_with("/replies") => "POST",
+                _ if path.contains("/reviews/") => "PUT",
+                _ => "PATCH",
+            };
             api::call(token, method, &format!("{API}/{path}"), Some(&serde_json::json!({ "body": body }).to_string())).await.map(drop)
         }
         Op::Request { key, requests } => {

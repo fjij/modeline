@@ -138,7 +138,7 @@ pub const COMMANDS: &[Command] = &[
     c(Action::InsertStart, "insert-start", "comment, caret at the start").keyed(),
     c(Action::Change, "change", "comment, typing over the text").keyed(),
     c(Action::Edit, "edit", "edit your comment or the description").also(&["rewrite", "describe"]).on(Scope::Pr),
-    c(Action::Reply, "reply", "reply, quoting the selection").on(Scope::Pr),
+    c(Action::Reply, "reply", "reply in a thread, or quote").on(Scope::Pr),
     c(Action::Resolve, "resolve", "resolve or unresolve the thread").on(Scope::Pr),
     c(Action::Done, "done", "mark done or viewed, hide, or delete").also(&["delete"]),
     c(Action::NextTodo, "next todo", "next thing to deal with").on(Scope::Pr),

@@ -502,7 +502,13 @@ pub const AVATAR_W: f64 = 20.0;
 /// Author lines come with their comment, for its author's picture and time.
 pub fn said<'c>(comments: &'c [Comment], width: f64, open: &dyn Fn(usize, usize) -> bool, measure: markdown::Measure) -> Vec<(markdown::Line, Option<&'c Comment>)> {
     let author = |c: &Comment| {
-        let (text, style) = (format!("{}{}{}", c.author, if c.edited { " · edited" } else { "" }, if c.resolved { " · ✓ resolved" } else { "" }), markdown::Style::Bold);
+        // What's waiting to be written says so: a reply that isn't sent yet, or an edit.
+        let waiting = match &c.written {
+            Some(written) if c.edited && written.path.ends_with("/replies") => " · not sent",
+            _ if c.edited => " · edited",
+            _ => "",
+        };
+        let (text, style) = (format!("{}{waiting}{}", c.author, if c.resolved { " · ✓ resolved" } else { "" }), markdown::Style::Bold);
         let w = text.chars().map(|ch| measure(style, 1.0, ch)).sum();
         markdown::Line::new(vec![markdown::Span { text, style, url: None, x: AVATAR_W, w }], 1.0)
     };
@@ -1016,13 +1022,27 @@ mod tests {
         let path = pr.description_path();
         let with = |text: &'static str| move |p: &str| (p == "repos/o/r/pulls/1").then_some(text);
         assert_eq!(path, "repos/o/r/pulls/1");
-        pr.apply(with("new words"));
+        pr.apply(with("new words"), "me");
         assert_eq!((pr.conversation.len(), pr.conversation[0].body.as_str()), (before + 1, "new words"), "none before, so it's added");
         assert!(pr.conversation[0].edited);
-        pr.apply(with("newer"));
+        pr.apply(with("newer"), "me");
         assert_eq!((pr.conversation.len(), pr.conversation[0].body.as_str()), (before + 1, "newer"));
-        pr.apply(|_| None);
+        pr.apply(|_| None, "me");
         assert_eq!(pr.conversation.len(), before, "back to how GitHub has it");
+    }
+
+    #[test]
+    fn a_reply_waiting_to_be_sent_shows_last_in_its_thread() {
+        let mut pr = sample();
+        let (before, path) = (pr.threads[0].comments.len(), pr.reply_path(pr.threads[0].id));
+        let with = |text: &'static str| { let path = path.clone(); move |p: &str| (p == path).then_some(text) };
+        pr.apply(with("on it"), "me");
+        pr.apply(with("on it now"), "me");
+        let last = pr.threads[0].comments.last().unwrap();
+        assert_eq!((pr.threads[0].comments.len(), last.author.as_str(), last.body.as_str(), last.edited), (before + 1, "me", "on it now", true), "once, however often it's applied");
+        assert_eq!(last.written.as_ref().map(|w| w.path.as_str()), Some(path.as_str()), "so editing it edits the reply");
+        pr.apply(|_| None, "me");
+        assert_eq!(pr.threads[0].comments.len(), before, "taken back, it's gone");
     }
 
 

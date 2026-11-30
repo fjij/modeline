@@ -435,7 +435,22 @@ impl Pr {
 
     /// Shows the description and comments as you've edited them, or as GitHub has them. `edit` gives your
     /// new text for what's at a path, if you've edited it.
-    pub fn apply<'e>(&mut self, edit: impl Fn(&str) -> Option<&'e str>) {
+    /// Where on GitHub's API a reply to the thread whose first comment is `thread` is made. A reply you've
+    /// written and not sent is an edit at this path.
+    pub fn reply_path(&self, thread: u64) -> String {
+        format!("{}/comments/{thread}/replies", self.description_path())
+    }
+
+    pub fn apply<'e>(&mut self, edit: impl Fn(&str) -> Option<&'e str>, me: &str) {
+        // A reply of yours waiting to be sent shows last in its thread.
+        for t in 0..self.threads.len() {
+            let path = self.reply_path(self.threads[t].id);
+            self.threads[t].comments.retain(|c| c.written.as_ref().is_none_or(|w| w.path != path));
+            if edit(&path).is_some() {
+                let written = Written { path, login: me.to_string(), raw: String::new(), shown: String::new() };
+                self.threads[t].comments.push(Comment { author: me.to_string(), decision: None, avatar: avatar_of(me), body: String::new(), at: String::new(), url: String::new(), written: Some(written), edited: true, resolved: false });
+            }
+        }
         let path = self.description_path();
         // The description is a comment only while it has words, so it comes and goes.
         let edited = edit(&path).map(|text| Comment {
@@ -813,7 +828,9 @@ pub fn plan(edits: &Edits, inbox: &Inbox) -> Vec<Vec<Op>> {
             let node = inbox.summaries.get(key).map(|s| s.node.clone()).unwrap_or_default();
             let subscribe = edits.subscribe.get(key).map(|&to| Op::Subscribe { key: key.clone(), node, to });
             let change = edits.transitions.get(key).map(|&to| Op::Transition { key: key.clone(), to });
-            let rewrites = edits.rewrites.iter().filter(|(_, r)| r.key == *key).map(|(path, r)| Op::Rewrite { key: key.clone(), path: path.clone(), body: r.body.clone() });
+            // A reply with no words yet is still being written.
+            let said = |(path, r): &(&String, &Rewrite)| r.key == *key && !(path.ends_with("/replies") && r.body.trim().is_empty());
+            let rewrites = edits.rewrites.iter().filter(said).map(|(path, r)| Op::Rewrite { key: key.clone(), path: path.clone(), body: r.body.clone() });
             let resolves = edits.resolves.iter().filter(|(_, r)| r.key == *key).map(|(node, r)| Op::Resolve { key: key.clone(), node: node.clone(), to: r.to });
             let mut chain: Vec<Op> = rewrites.chain(resolves).chain(requests).chain(review).chain(subscribe).chain(change).collect();
             if let Some(n) = inbox.notification_for(key).filter(|n| n.is_notification() && edits.done.contains(&n.id)) {

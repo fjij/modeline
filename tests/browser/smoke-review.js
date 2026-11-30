@@ -149,13 +149,22 @@ const github = require('./github-mock.js');
     await page.keyboard.press('Control+r'); await w();
     check('Ctrl+R redoes it', (await edits()).reviews?.['o/r#5']?.verdict === 'Approve', await edits());
 
+    // A reply in a thread on the code, written where it will show.
+    await keys('/'); await type('some bold'); await keys('Enter'); await w(); await keys('Escape', 'r'); await w(400);
+    check('r on a code comment opens the editor', await visible('editor'));
+    await type('Good point.'); await keys('Escape'); await w();
+    check('the reply waits in its thread', (await edits()).rewrites?.['repos/o/r/pulls/5/comments/9/replies']?.body === 'Good point.', await edits());
+
     // The plan, and the write.
     await cmd('w'); await w();
     check('the plan shows its buttons', await visible('plan-buttons'));
     await keys('y'); await w(1000);
-    check('the write clears the edits', Object.keys((await edits()).reviews || {}).length === 0, await edits());
+    check('the write clears the edits', Object.keys((await edits()).reviews || {}).length + Object.keys((await edits()).rewrites || {}).length === 0, await edits());
     const sent = github.calls.filter((call) => !call.includes('/graphql'));
-    check('the review reaches GitHub once', sent.length === 1 && sent[0].startsWith('POST /repos/o/r/pulls/5/reviews ') && sent[0].includes('"event":"APPROVE"') && sent[0].includes('nit: name this'), sent);
+    const review = sent.filter((call) => call.startsWith('POST /repos/o/r/pulls/5/reviews '));
+    check('the review reaches GitHub once', review.length === 1 && review[0].includes('"event":"APPROVE"') && review[0].includes('nit: name this'), sent);
+    const reply = sent.filter((call) => call.startsWith('POST /repos/o/r/pulls/5/comments/9/replies '));
+    check('the reply reaches its thread once, and nothing else is sent', reply.length === 1 && reply[0].includes('"body":"Good point."') && sent.length === 2, sent);
 
     // A theme colours the page's own elements as well as the canvas, and one of its colours can be set.
     const css = (name) => page.evaluate((name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim(), name);
