@@ -555,12 +555,8 @@ impl App {
         self.close_menu();
         // A click selects what it lands on, or nothing when it lands on nothing.
         self.no_cursor = false;
-        // The mouse's back button.
-        if e.button() == 3 {
-            e.prevent_default();
-            self.show(Screen::Main);
-            return self.draw();
-        }
+        // The mouse's other buttons are the browser's: back and forward go through its history, which the
+        // page follows.
         if e.button() != 0 {
             return;
         }
