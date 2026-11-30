@@ -1565,7 +1565,7 @@ impl App {
             (Action::Open | Action::Comment, Row::Draft(d)) if !visual => self.edit_draft(key, d),
             (Action::Open, Row::Hunk(f, h)) => self.show_more(key, f, h, count.unwrap_or(1) as u32 * MORE_LINES),
             (Action::Open, Row::More(f)) => self.show_more(key, f, usize::MAX, count.unwrap_or(1) as u32 * MORE_LINES),
-            (Action::Open | Action::Comment, Row::Line(..)) => self.new_draft(key, range),
+            (Action::Open | Action::Comment | Action::Reply, Row::Line(..)) => self.new_draft(key, range),
             (Action::Open, Row::Title) => self.edit_verdict(key),
             (Action::Open | Action::Comment | Action::Reply, Row::Compose) => self.compose_message(key, ""),
             (Action::Resolve, Row::Thread(t, _) | Row::Raised(t)) => self.toggle_resolved(key, t),
@@ -1586,8 +1586,10 @@ impl App {
             (Action::Reply, _) => self.compose_message(key, ""),
             // On what you can edit, Enter and the keys that start a comment edit it instead. With lines
             // selected, they still quote them in a reply.
-            (Action::Open | Action::Comment | Action::Edit, Row::Thread(_, l) | Row::Note(_, l)) if !visual && l > 0 && self.editable(key, row, l).is_some() => self.edit_comment(key, row, l),
-            (Action::Comment | Action::Edit, Row::Thread(_, 0) | Row::Note(_, 0)) if !visual && self.editable(key, row, 0).is_some() => self.edit_comment(key, row, 0),
+            (Action::Open, Row::Thread(_, l) | Row::Note(_, l)) if !visual && l > 0 && self.editable(key, row, l).is_some() => self.edit_comment(key, row, l),
+            // The keys that put the caret in text edit any comment, yours or not: GitHub lets you edit other
+            // people's where you're allowed to, and says so on writing when you aren't.
+            (Action::Comment | Action::Edit, Row::Thread(_, l) | Row::Note(_, l)) if !visual && self.written(key, row, l).is_some() => self.edit_comment(key, row, l),
             (Action::Edit, Row::Draft(d)) => self.edit_draft(key, d),
             // Anywhere else, it's the description that's edited.
             (Action::Edit, _) => self.edit_description(key),
@@ -2180,8 +2182,8 @@ impl App {
 
     /// Edits the description or a comment of yours, where it is. The caret starts on the cursor's line.
     fn edit_comment(&mut self, key: &str, row: Row, l: usize) {
-        let Some(written) = self.editable(key, row, l) else {
-            return self.message = "Only the description and your own comments can be edited".into();
+        let Some(written) = self.written(key, row, l) else {
+            return self.message = "There's no comment here to edit".into();
         };
         let cursor = self.at().row;
         let start = *view::box_rows(&self.pr_rows.rows, cursor).start();
@@ -4052,7 +4054,7 @@ impl App {
                         _ => None,
                     };
                     let dealt = self.dealt_rows(key).contains(&view::object_of(&self.pr_rows.rows, i));
-                    menu::Target::Comment { editable: self.editable(key, row, l).is_some(), resolved, dealt }
+                    menu::Target::Comment { editable: self.written(key, row, l).is_some(), resolved, dealt }
                 }
                 Some(&Row::Raised(t)) => menu::Target::Raised { resolved: self.prs.get(key).and_then(|pr| pr.threads[t].comments.first()).is_some_and(|c| c.resolved) },
                 Some(row @ Row::File(_)) => menu::Target::File { dealt: self.dealt_rows(key).contains(row) },

@@ -46,7 +46,7 @@ const { PORTS, serve, serveApp, browse, finish } = require('./harness.js');
     check(':tab goes to a view by name', (await stored('jira.tab')) === 'Backlog', await stored('jira.tab'));
     await keys('g', 'g', 'k', 'h'); await w(300);
     check('k then h walks the strip', (await stored('jira.tab')) === 'Triage', await stored('jira.tab'));
-    await keys('L'); await w(300);
+    await keys('g', '>'); await w(300);
     check('L moves the tab right', (await views()).join() === 'My,Backlog,Triage', await views());
     await keys('u', 'j'); await w(300);
     await drag([60, 66], [300, 66]);
@@ -97,9 +97,9 @@ const { PORTS, serve, serveApp, browse, finish } = require('./harness.js');
     // A drop onto the group of someone only a staged edit knows about assigns to them, not to nobody.
     await cmd('group assignee'); await cmd('layout board'); await w(400);
     await keys('/'); await type('Dashboards load'); await keys('Enter'); await w(300);
-    await keys('a'); await type('dee'); await w(700); await keys('Enter'); await w(300);
+    await keys('g', 'a'); await type('dee'); await w(700); await keys('Enter'); await w(300);
     check('an issue is staged for someone Jira looked up', (await edits())['DEMO-6']?.assignee?.name === 'Dee Okoro', await edits());
-    await keys('a'); await type('cy'); await w(700); await keys('Escape'); await w(200);
+    await keys('g', 'a'); await type('cy'); await w(700); await keys('Escape'); await w(200);
     // Six columns now: Ana, you, Bo, Dee, Cy, nobody. Dee's is the fourth.
     await drag([100, 180], [745, 400]);
     const dropped = Object.entries(await edits()).filter(([key]) => key !== 'DEMO-6');

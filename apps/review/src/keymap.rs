@@ -45,13 +45,12 @@ nmap - back
 nmap gO owned-only
 nmap O folder-above
 nmap yy copy
-nmap e edit
 nmap <C-s> write
 nmap <C-l> refresh
 vmap y copy
 nmap p paste
 nmap P paste-above
-nmap o comment
+nmap o reply
 nmap o folder
 nmap <C-o> jump-back
 nmap <C-i> jump-forward
@@ -64,7 +63,6 @@ nmap A insert
 nmap I insert-start
 nmap c change
 nmap S change
-nmap r reply
 nmap gr resolve
 nmap za fold
 nmap zo fold-open
@@ -82,8 +80,8 @@ nmap h prev-tab
 nmap l next-tab
 nmap gT prev-tab
 nmap gt next-tab
-nmap H tab-left
-nmap L tab-right
+nmap g<lt> tab-left
+nmap g> tab-right
 nmap gx browse
 nmap u undo
 nmap <C-r> redo
@@ -92,7 +90,6 @@ vmap d done
 vmap x done
 vmap c comment
 vmap o comment
-vmap r reply
 "#;
 
 /// The bindings standard keys come with, for people who don't use vim: arrows, Ctrl+Z, Ctrl+C and the like.
@@ -160,7 +157,7 @@ mod tests {
     fn both_keymaps_parse() {
         let (inbox, pr) = parse(DEFAULT).unwrap();
         assert_eq!((inbox.keys(Mode::Normal, Action::Folder), inbox.keys(Mode::Normal, Action::Comment)), (vec!["o".to_string()], vec![]), "o makes a folder in the inbox");
-        assert_eq!((pr.keys(Mode::Normal, Action::Folder), pr.keys(Mode::Normal, Action::Comment)), (vec![], vec!["o".to_string()]), "and comments in a PR");
+        assert_eq!((pr.keys(Mode::Normal, Action::Folder), pr.keys(Mode::Normal, Action::Reply)), (vec![], vec!["o".to_string()]), "and replies or comments in a PR");
         let (map, _) = parse(STANDARD).unwrap();
         assert_eq!(map.keys(Mode::Normal, Action::Undo), ["<C-z>"]);
         assert!(map.binds(Mode::Visual, Action::SelectDown));

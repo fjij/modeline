@@ -39,8 +39,9 @@ map zz center
 map > status-next
 map <lt> status-prev
 map s status
-map a assign
-map c comment
+map ga assign
+nmap c insert
+vmap c comment
 map o comment
 nmap o new
 
@@ -65,10 +66,13 @@ nmap gb layout
 nmap gp priority
 nmap gl labels
 nmap gs sprint
-nmap e edit
-nmap H tab-left
-nmap L tab-right
-nmap f filter
+nmap i insert
+nmap I insert
+nmap a insert
+nmap A insert
+nmap g<lt> tab-left
+nmap g> tab-right
+nmap g/ filter
 nmap u undo
 nmap <C-r> redo
 "#;

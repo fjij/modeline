@@ -45,8 +45,8 @@ edits, and the last one to save wins. Use one tab.
 
 - `:` lists commands and `?` lists keys. `:config` edits the config: views, keys, fonts.
 - A view is a tab. Click a tab, or `gt` / `gT`, or `:tab <name>`. Each tab remembers where you were.
-- `k` from the top of a view puts the cursor on the strip of tabs. There `h` / `l` walk the tabs, `H` / `L` move
-  the tab, Enter or `e` edits its filter, `dd` removes it (`u` puts it back) and `j` goes back down. The mouse
+- `k` from the top of a view puts the cursor on the strip of tabs. There `h` / `l` walk the tabs, `g<` / `g>` move
+  the tab, Enter or `i` edits its filter, `dd` removes it (`u` puts it back) and `j` goes back down. The mouse
   does the same: drag a tab to move it, double-click the filter to edit it, and `+` adds a view. `:rename`
   renames the showing view. Right-click a tab for all of these, and to show it as a list or a board and pick
   its grouping. When the tabs don't fit, the wheel or the arrows at their ends scroll them.
@@ -66,10 +66,10 @@ edits, and the last one to save wins. Use one tab.
   `:group` change the showing tab and keep it in the config.
 - The views it starts with search every project you can see. Add `project = KEY AND` to a view's JQL to keep it
   to one.
-- `:filter assignee:me label:infra words` (or `f`) narrows what shows for now; an empty filter shows everything
+- `:filter assignee:me label:infra words` (or `g/`) narrows what shows for now; an empty filter shows everything
   again. `/` searches.
-- Enter opens an issue. `s` moves it to a status, `>` and `<` to the next and previous one, `a` assigns, `gs`
-  moves it to a sprint, `c` comments, and `:priority`, `:labels`, `:components` and `:versions` set the rest.
+- Enter opens an issue. `s` moves it to a status, `>` and `<` to the next and previous one, `ga` assigns, `gs`
+  moves it to a sprint, `i` or `o` comments, and `:priority`, `:labels`, `:components` and `:versions` set the rest.
   `u` undoes.
 - Drag a card to another column, or a row onto another group, to move it there: to that status, sprint or
   assignee. A selection of rows drags together.

@@ -807,6 +807,11 @@ impl App {
                 None => self.message = "Put the cursor on an issue".into(),
             },
             Action::EditView if self.screen == Screen::Main => self.edit_view(),
+            // The keys that put the caret in text write what the cursor is on: on the strip the view's filter,
+            // on a new issue its summary, and on any other issue a comment.
+            Action::Insert if self.screen == Screen::Main && self.on_strip => self.edit_view(),
+            Action::Insert if self.focused().iter().any(|key| model::is_new(key)) => self.run(Action::Summary, None),
+            Action::Insert => self.run(Action::Comment, None),
             _ => match self.screen.clone() {
                 Screen::Main if self.on_strip => self.run_strip(action),
                 Screen::Main if self.boarded() => self.run_board(action, count),

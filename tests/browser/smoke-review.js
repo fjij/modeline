@@ -102,10 +102,10 @@ const github = require('./github-mock.js');
     await page.mouse.click(28, 66); await w(300); await page.mouse.click(28, 66); await w(300); await page.mouse.click(28, 66); await w(300);
     await page.mouse.click(60, 66); await w(300);
     check('scrolled all the way back, the first tab is first', (await tab()) === 'Needs my review', await tab());
-    await keys('L'); await w(400);
+    await keys('g', '>'); await w(400);
     check('L moves the tab right', (await sections()).slice(0, 3).join() === 'My,Needs,Notifications' && (await tab()) === 'Needs my review', await sections());
     check('and its section keeps what it found', (await opened()) === 'o/r#1');
-    await keys('H'); await w(400);
+    await keys('g', '<'); await w(400);
     await drag([60, 66], [340, 66]);
     check('a dragged tab lands where it is let go', (await sections()).slice(0, 3).join() === 'My,Needs,Notifications', await sections());
     await page.mouse.click(280, 66, { button: 'right' }); await w(300);
@@ -150,8 +150,8 @@ const github = require('./github-mock.js');
     check('Ctrl+R redoes it', (await edits()).reviews?.['o/r#5']?.verdict === 'Approve', await edits());
 
     // A reply in a thread on the code, written where it will show.
-    await keys('/'); await type('some bold'); await keys('Enter'); await w(); await keys('Escape', 'r'); await w(400);
-    check('r on a code comment opens the editor', await visible('editor'));
+    await keys('/'); await type('some bold'); await keys('Enter'); await w(); await keys('Escape', 'o'); await w(400);
+    check('o on a code comment opens the editor', await visible('editor'));
     await type('Good point.'); await keys('Escape'); await w();
     check('the reply waits in its thread', (await edits()).rewrites?.['repos/o/r/pulls/5/comments/9/replies']?.body === 'Good point.', await edits());
 
