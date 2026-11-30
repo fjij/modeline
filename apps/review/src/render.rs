@@ -520,6 +520,11 @@ fn draw_reviewers(ctx: &Ctx, f: &Frame, entries: &[view::Entry], images: &Images
     let mut y = top + REVIEWERS_LINE_H / 2.0;
     set_font(ctx, UI);
     let [people, owners] = view::folded_lines(entries);
+    if entries.is_empty() {
+        ctx.set_fill_style_str(t.muted);
+        text(ctx, "Reviewers", PAD, y);
+        text(ctx, "None yet", PAD + REVIEWERS_LABEL_W, y);
+    }
     for (label, line) in [("Reviewers", people), ("Code owners", owners)] {
         if line.is_empty() {
             continue;

@@ -29,8 +29,8 @@ map ]n next-new
 map [n prev-new
 map } next-object
 map { prev-object
-map <Tab> next-todo
-map <S-Tab> prev-todo
+map gn next-todo
+map gN prev-todo
 map v visual
 map V visual
 map <Esc> deselect
@@ -38,7 +38,6 @@ map : command
 map / search
 map n search-next
 map N search-prev
-map ? help
 
 nmap <CR> open
 nmap - back

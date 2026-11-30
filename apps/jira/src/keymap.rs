@@ -34,11 +34,9 @@ map : command
 map / search
 map n search-next
 map N search-prev
-map ? help
 map zz center
 map > status-next
 map <lt> status-prev
-map s status
 map ga assign
 nmap c insert
 vmap c comment

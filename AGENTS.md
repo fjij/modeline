@@ -26,13 +26,13 @@ how). Look at a screenshot yourself; passing tests don't show that a screen look
 
 - **Every action is a named command.** Variants are subcommands (`fold open`, `next file`), written with a
   hyphen in a key binding (`map zo fold-open`). Actions you'd only press a key for stay out of the `:` list and
-  show under `?`.
+  show under `:help`.
 - **Changes to a remote are staged, never sent at once.** They show at once, can be undone, appear in the
   `:w` plan, and are sent only when the plan is confirmed.
 - **Vim keys keep vim's meaning.** Use the key vim uses when one fits: `i` and `a` put the caret in the text
   under the cursor, `o` opens a new thing below, `dd` removes. Never give a key a job that clashes with what
   it means in vim. When nothing fits, put the new binding under `g`, like `gx`.
-- **Key hints appear only in the `?` list, right-click menus and hover tooltips**, never in always-visible text.
+- **Key hints appear only in the `:help` list, right-click menus and hover tooltips**, never in always-visible text.
 - **What acts on a single click gets a hover state and a pointer.** What a click only selects gets neither;
   those open on a double click or Enter.
 - **Don't make the user wait on the network.** Fetch what they're likely to open ahead of time, and show a

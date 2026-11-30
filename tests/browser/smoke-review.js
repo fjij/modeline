@@ -17,8 +17,8 @@ const github = require('./github-mock.js');
     check(': lists the commands that fit', (await shown('cmd-list'))?.[0]?.includes('fold'), await shown('cmd-list'));
     await type('d ');
     check('a command lists its subcommands', (await shown('cmd-list'))?.some((line) => line.includes('fold open')), await shown('cmd-list'));
-    await keys('Escape'); await keys('?');
-    check('? lists keys', (await shown('cmd-list'))?.some((line) => line.startsWith('?help')), await shown('cmd-list'));
+    await keys('Escape'); await cmd('help');
+    check(':help lists keys', (await shown('cmd-list'))?.some((line) => line.startsWith('gnnext todo')) || (await shown('cmd-list'))?.some((line) => line.includes('down')), await shown('cmd-list'));
     await keys('Escape');
 
     // The right-click menu.

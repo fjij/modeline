@@ -18,6 +18,8 @@ pub enum Target {
     /// Any other inbox heading.
     Group,
     Title,
+    /// The reviewers under a PR's title, and whether there are any.
+    Reviewers { any: bool },
     Line,
     /// A comment: one you can edit, like the description or one of yours, or not. `resolved` says whether
     /// its thread is, for comments on the code. `dealt` says whether you've marked it viewed.
@@ -71,6 +73,10 @@ pub fn items(target: Target, paste: bool, changes: &[Transition]) -> Vec<(&'stat
             [review.to_vec(), vec![("Comment…", Action::Comment), ("Edit description…", Action::Edit)], stand.collect(), link.to_vec()].concat()
         }
         Target::Line => vec![("Comment…", Action::Comment), ("Copy", Action::Yank)],
+        Target::Reviewers { any } => {
+            let unrequest = any.then_some(("Take back a request…", Action::Unrequest));
+            [vec![("Ask for a review…", Action::Request)], unrequest.into_iter().collect()].concat()
+        }
         Target::Raised { resolved } => {
             vec![("Go to the comment", Action::Open), ("Reply…", Action::Reply), (if resolved { "Unresolve thread" } else { "Resolve thread" }, Action::Resolve)]
         }
@@ -107,6 +113,8 @@ mod tests {
         let theirs = Target::Comment { editable: false, resolved: Some(true), dealt: true };
         assert_eq!(labels(theirs, false), ["Reply…", "Unresolve thread", "Mark not viewed", "Copy"]);
         assert_eq!(labels(Target::Raised { resolved: false }, false), ["Go to the comment", "Reply…", "Resolve thread"]);
+        assert_eq!(labels(Target::Reviewers { any: false }, false), ["Ask for a review…"]);
+        assert_eq!(labels(Target::Reviewers { any: true }, false), ["Ask for a review…", "Take back a request…"]);
         assert_eq!(labels(Target::TreeFile { viewed: true }, false), ["Go to the file", "Mark not viewed", "Copy path"]);
         assert_eq!(labels(Target::TreeFolder { folded: true, viewed: false }, false), ["Unfold", "Mark viewed", "Copy path"]);
         assert_eq!(labels(Target::TreeRows { viewed: false }, false), ["Mark viewed", "Copy paths"]);

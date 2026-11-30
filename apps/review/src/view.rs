@@ -338,12 +338,17 @@ pub struct Fit<'a> {
 }
 
 /// `verdict` is your review's message, when you've picked a verdict. With `owned_only`, files you don't own are left out.
-/// `reviewers` show under the title.
+/// `reviewers` show under the title: None leaves them out.
 #[allow(clippy::too_many_arguments)]
-pub fn pr(pr: &Pr, drafts: &[Draft], verdict: Option<&str>, folds: &Folds, slot: Option<&Slot>, fit: &Fit, owned_only: bool, reviewers: &[Entry]) -> Rows<Row> {
+pub fn pr(pr: &Pr, drafts: &[Draft], verdict: Option<&str>, folds: &Folds, slot: Option<&Slot>, fit: &Fit, owned_only: bool, reviewers: Option<&[Entry]>) -> Rows<Row> {
     let mut rows = Rows::new(0.0);
     rows.push(Row::Title, TITLE_H);
-    if folds.reviewers {
+    // Once they're known, the reviewers have a row even when there are none, as somewhere to ask for one.
+    let known = reviewers.is_some();
+    let reviewers = reviewers.unwrap_or_default();
+    if known && reviewers.is_empty() {
+        rows.push(Row::Reviewers, REVIEWERS_LINE_H + BOX_GAP);
+    } else if folds.reviewers {
         for k in 0..reviewers.len() {
             rows.push(Row::Reviewer(k), REVIEWERS_LINE_H + if k == reviewers.len() - 1 { BOX_GAP } else { 0.0 });
         }
@@ -836,7 +841,7 @@ mod tests {
     #[test]
     fn comments_sit_under_their_line_and_outdated_ones_at_the_end() {
         let draft = Draft { path: "a.rs".into(), side: Side::Left, line: 1, start: None, body: "x".into() };
-        let rows = pr(&sample(), &[draft], None, &Folds::default(), None, &FIT, false, &[]);
+        let rows = pr(&sample(), &[draft], None, &Folds::default(), None, &FIT, false, None);
         use Row::{File as F, Hunk, Line, NoDiff, Outdated, Thread as T, Title};
         assert_eq!(
             rows.rows,
@@ -868,7 +873,7 @@ mod tests {
         let event = |at: &str| Event { actor: "a".into(), avatar: String::new(), action: "x".into(), subject: None, detail: String::new(), at: at.into(), url: String::new() };
         sample.conversation = vec![note("2"), note("4")];
         sample.events = vec![event("1"), event("3"), event("5")];
-        let rows = pr(&sample, &[], None, &Folds { activity: true, ..Folds::default() }, None, &FIT, false, &[]);
+        let rows = pr(&sample, &[], None, &Folds { activity: true, ..Folds::default() }, None, &FIT, false, None);
         use Row::{Event as E, Note as N};
         assert_eq!(rows.rows[1..9], [N(0, 0), N(0, 1), E(0), E(1), N(1, 0), N(1, 1), E(2), Row::Compose], "a commit older than the PR still comes after it");
     }
@@ -877,7 +882,7 @@ mod tests {
     fn a_verdict_ends_the_timeline() {
         let mut sample = sample();
         sample.conversation.push(Comment { author: "b".into(), decision: None, avatar: String::new(), body: "hi".into(), at: String::new(), url: String::new(), written: None, edited: false, resolved: false });
-        let rows = pr(&sample, &[], Some("lgtm"), &Folds::default(), None, &FIT, false, &[]);
+        let rows = pr(&sample, &[], Some("lgtm"), &Folds::default(), None, &FIT, false, None);
         assert_eq!(rows.rows[..5], [Row::Title, Row::Note(0, 0), Row::Note(0, 1), Row::Verdict, Row::File(0)]);
         assert_eq!(rows.h(3), box_h(2));
     }
@@ -907,25 +912,27 @@ mod tests {
             ],
             "groups join the reviewer who owns code for them"
         );
-        let rows = pr(&sample(), &[], None, &Folds::default(), None, &FIT, false, &entries);
+        let rows = pr(&sample(), &[], None, &Folds::default(), None, &FIT, false, Some(&entries));
         assert_eq!(rows.rows[..3], [Row::Title, Row::Reviewers, Row::Compose]);
         assert_eq!(rows.h(1), 2.0 * REVIEWERS_LINE_H + BOX_GAP);
         let open = Folds { reviewers: true, ..Folds::default() };
-        let rows = pr(&sample(), &[], None, &open, None, &FIT, false, &entries);
+        let rows = pr(&sample(), &[], None, &open, None, &FIT, false, Some(&entries));
         assert_eq!(rows.rows[..6], [Row::Title, Row::Reviewer(0), Row::Reviewer(1), Row::Reviewer(2), Row::Reviewer(3), Row::Compose]);
+        let none = pr(&sample(), &[], None, &Folds::default(), None, &FIT, false, Some(&[]));
+        assert_eq!(none.rows[..3], [Row::Title, Row::Reviewers, Row::Compose], "with none, there's still a row to ask for one from");
     }
 
     #[test]
     fn owned_only_leaves_out_files_you_dont_own() {
         let mut sample = sample();
         sample.files[1].mine = true;
-        let rows = pr(&sample, &[], None, &Folds::default(), None, &FIT, true, &[]);
+        let rows = pr(&sample, &[], None, &Folds::default(), None, &FIT, true, None);
         assert_eq!(rows.rows, [Row::Title, Row::Compose, Row::File(1), Row::NoDiff(1)]);
     }
 
     #[test]
     fn boxes_take_a_row_per_line_and_count_as_one_object() {
-        let rows = pr(&sample(), &[], None, &Folds::default(), None, &FIT, false, &[]);
+        let rows = pr(&sample(), &[], None, &Folds::default(), None, &FIT, false, None);
         assert_eq!(rows.rows[6..8], [Row::Thread(0, 0), Row::Thread(0, 1)]);
         assert_eq!(rows.h(6) + rows.h(7), box_h(2));
         assert_eq!(box_rows(&rows.rows, 7), 6..=7);
@@ -938,11 +945,11 @@ mod tests {
     #[test]
     fn folds_hit_objects_in_object_mode_and_details_in_line_mode() {
         let sample = sample();
-        let rows = pr(&sample, &[], None, &Folds::default(), None, &FIT, false, &[]);
+        let rows = pr(&sample, &[], None, &Folds::default(), None, &FIT, false, None);
         let mut folds = Folds::default();
         folds.apply(&rows.rows, 7..=7, true, FoldTo::Toggle);
         assert_eq!(folds.boxes, BTreeSet::from([Row::Thread(0, 0)]), "a box folds by its first row");
-        let folded = pr(&sample, &[], None, &folds, None, &FIT, false, &[]);
+        let folded = pr(&sample, &[], None, &folds, None, &FIT, false, None);
         assert_eq!(folded.rows[6..8], [Row::Thread(0, 0), Row::Line(0, 0, 2)], "to one line");
         folds.apply(&rows.rows, 0..=rows.rows.len() - 1, true, FoldTo::Close);
         assert_eq!(folds.files, BTreeSet::from([0, 1]));
@@ -970,14 +977,14 @@ mod tests {
     fn editor_takes_the_place_of_the_draft_it_edits() {
         let draft = Draft { path: "a.rs".into(), side: Side::Left, line: 1, start: None, body: "x".into() };
         let slot = Slot { draft: Some(&draft), replaces: Some(0), lines: 3, inline: None, below: None };
-        let rows = pr(&sample(), &[draft.clone()], None, &Folds { files: BTreeSet::from([1]), ..Folds::default() }, Some(&slot), &FIT, false, &[]);
+        let rows = pr(&sample(), &[draft.clone()], None, &Folds { files: BTreeSet::from([1]), ..Folds::default() }, Some(&slot), &FIT, false, None);
         assert_eq!(rows.rows[5], Row::Editor);
         assert_eq!(*rows.rows.last().unwrap(), Row::File(1), "folded");
     }
 
     #[test]
     fn motions_skip_rows_they_cant_land_on() {
-        let rows = pr(&sample(), &[], None, &Folds::default(), None, &FIT, false, &[]);
+        let rows = pr(&sample(), &[], None, &Folds::default(), None, &FIT, false, None);
         let lines = |r: Row| matches!(r, Row::Line(..));
         assert_eq!(motion(&rows, 4, Action::Down, Some(2), 0.0, &lines), Some(8));
         assert_eq!(motion(&rows, 4, Action::Up, None, 0.0, &lines), Some(4), "stays at the first");
@@ -997,7 +1004,7 @@ mod tests {
         pr.files[0].sha = "s2".into();
         pr.threads[0].comments[0].resolved = true;
         assert_eq!(todo(&pr, &dealt_rows(&pr, &dealt), false), [Row::File(1), Row::File(0)], "a file that changed is back, and a resolved thread is gone");
-        let rows = super::pr(&pr, &[], None, &Folds::default(), None, &FIT, false, &[]).rows;
+        let rows = super::pr(&pr, &[], None, &Folds::default(), None, &FIT, false, None).rows;
         let line = rows.iter().position(|r| matches!(r, Row::Line(..))).unwrap();
         assert_eq!(object_of(&rows, line), Row::File(0));
     }

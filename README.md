@@ -11,7 +11,7 @@ draws itself on a canvas. They run in your browser against a local dev server; n
 
 What they share:
 
-- **Vim keys, or standard ones.** `:` lists and runs commands, `?` lists keys, and `:config` edits a config file
+- **Vim keys, or standard ones.** `:` lists and runs commands, `:help` lists keys, and `:config` edits a config file
   of views, key bindings, fonts and theme. The mouse works everywhere too.
 - **Nothing is written until you say so.** Changes to GitHub or Jira are staged, can be undone, and are sent
   with `:w` only after a plan of the calls is shown and confirmed.

@@ -26,10 +26,10 @@ const { PORTS, serve, serveApp, browse, finish } = require('./harness.js');
     // The command line: commands, subcommands, what a command takes, and the key list.
     await keys(':'); await type('fold');
     check(': lists a command and its subcommands', (await shown('cmd-list'))?.some((line) => line.includes('fold open')), await shown('cmd-list'));
-    await keys('Escape'); await keys('s');
-    check('s asks for a status, and offers them', (await shown('cmd-list'))?.includes('In Review'), await shown('cmd-list'));
-    await keys('Escape'); await keys('?');
-    check('? lists keys', (await shown('cmd-list'))?.some((line) => line.startsWith('?help')), await shown('cmd-list'));
+    await keys('Escape'); await keys(':'); await type('status ');
+    check(':status offers the statuses', (await shown('cmd-list'))?.includes('In Review'), await shown('cmd-list'));
+    await keys('Escape'); await cmd('help');
+    check(':help lists keys', (await shown('cmd-list'))?.some((line) => line.includes('down')), await shown('cmd-list'));
     await keys('Escape');
 
     // Drag a card to another column, and to one its workflow doesn't reach.

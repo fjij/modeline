@@ -43,7 +43,7 @@ edits, and the last one to save wins. Use one tab.
 
 ## Use it
 
-- `:` lists commands and `?` lists keys. `:config` edits the config: views, keys, fonts.
+- `:` lists commands and `:help` lists keys. `:config` edits the config: views, keys, fonts.
 - A view is a tab. Click a tab, or `gt` / `gT`, or `:tab <name>`. Each tab remembers where you were.
 - `k` from the top of a view puts the cursor on the strip of tabs. There `h` / `l` walk the tabs, `g<` / `g>` move
   the tab, Enter or `i` edits its filter, `dd` removes it (`u` puts it back) and `j` goes back down. The mouse
@@ -68,7 +68,7 @@ edits, and the last one to save wins. Use one tab.
   to one.
 - `:filter assignee:me label:infra words` (or `g/`) narrows what shows for now; an empty filter shows everything
   again. `/` searches.
-- Enter opens an issue. `s` moves it to a status, `>` and `<` to the next and previous one, `ga` assigns, `gs`
+- Enter opens an issue. `>` and `<` move it to the next and previous status, `:status` to any, `ga` assigns, `gs`
   moves it to a sprint, `i` or `o` comments, and `:priority`, `:labels`, `:components` and `:versions` set the rest.
   `u` undoes.
 - Drag a card to another column, or a row onto another group, to move it there: to that status, sprint or

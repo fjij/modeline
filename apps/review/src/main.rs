@@ -1560,8 +1560,10 @@ impl App {
             (Action::Open, Row::Thread(..) | Row::Note(..)) if link.is_some() => self.follow(&link.unwrap()),
             (Action::Open, Row::Event(_)) if !about.is_empty() => self.follow(&about),
             (Action::Open, Row::Thread(..) | Row::Note(..)) if summary => self.toggle_details(key, cursor),
+            (Action::Open, Row::Reviewers) if self.reviewers(key).is_empty() => self.run(Action::Request, None),
             (Action::Open, Row::Thread(_, 0) | Row::Note(_, 0) | Row::File(_) | Row::Reviewers | Row::Reviewer(_)) => self.fold(key, Action::Fold),
-            (Action::Comment, Row::Reviewers | Row::Reviewer(_)) => self.run(Action::Request, None),
+            // Writing on the reviewers asks for another. So does Enter while there are none to unfold.
+            (Action::Comment | Action::Reply, Row::Reviewers | Row::Reviewer(_)) => self.run(Action::Request, None),
             (Action::Open | Action::Comment, Row::Draft(d)) if !visual => self.edit_draft(key, d),
             (Action::Open, Row::Hunk(f, h)) => self.show_more(key, f, h, count.unwrap_or(1) as u32 * MORE_LINES),
             (Action::Open, Row::More(f)) => self.show_more(key, f, usize::MAX, count.unwrap_or(1) as u32 * MORE_LINES),
@@ -3612,7 +3614,7 @@ impl App {
         let fit = view::Fit { cols: render::code_cols(self.pr_w(), self.char_w), text_w: render::box_text_w(self.pr_w(), self.char_w), measure: &measure };
         let reviewers = self.reviewers(key);
         let folds = view::Folds { activity: self.activity, ..folds.clone() };
-        view::pr(pr, drafts, verdict, &folds, slot.as_ref(), &fit, self.owned_only, &reviewers)
+        view::pr(pr, drafts, verdict, &folds, slot.as_ref(), &fit, self.owned_only, Some(&reviewers))
     }
 
     /// A picture arrived: comments make the room it needs, now that its size is known.
@@ -4047,6 +4049,7 @@ impl App {
             Screen::Pr(key) => match self.pr_rows.rows.get(i) {
                 None => return Vec::new(),
                 Some(Row::Title) => menu::Target::Title,
+                Some(Row::Reviewers | Row::Reviewer(_)) => menu::Target::Reviewers { any: !self.reviewers(key).is_empty() },
                 Some(Row::Line(..)) => menu::Target::Line,
                 Some(&row @ (Row::Thread(_, l) | Row::Note(_, l))) => {
                     let resolved = match row {
