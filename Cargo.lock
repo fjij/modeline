@@ -66,6 +66,7 @@ version = "0.1.0"
 dependencies = [
  "console_error_panic_hook",
  "js-sys",
+ "pulldown-cmark",
  "serde",
  "serde_json",
  "vimkeys",

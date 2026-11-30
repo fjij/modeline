@@ -209,7 +209,7 @@ pub struct NewIssue {
     /// Its type: Task, Bug.
     pub kind: String,
     pub summary: String,
-    /// As you typed it: paragraphs of plain text.
+    /// As you typed it: markdown.
     pub description: String,
     /// The title of the view it was made in, where it shows.
     pub view: String,
