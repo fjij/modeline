@@ -143,6 +143,8 @@ pub fn lines(text: &str, width: f64, open: &dyn Fn(usize) -> bool, measure: Meas
     // Each table row's cells, until the table ends and column widths are known.
     let mut table: Option<Vec<Vec<Vec<Run>>>> = None;
     let (mut bold, mut italic, mut link, mut muted, mut code_block) = (0, 0, 0, 0, false);
+    // Whether a comment in the HTML is still open from an earlier line of it.
+    let mut commenting = false;
     // Inside an HTML `<code>`.
     let mut code = 0;
     // Inside an image, whose alt text isn't shown.
@@ -193,7 +195,9 @@ pub fn lines(text: &str, width: f64, open: &dyn Fn(usize) -> bool, measure: Meas
                 marker: std::mem::take(marker),
                 x: quotes as f64 * QUOTE_W + depth.saturating_sub(1) as f64 * INDENT_W,
             };
-            for part in html_parts(html) {
+            // A comment can run over several of these, one a line.
+            let html = uncommented(html, &mut commenting);
+            for part in html_parts(&html) {
                 if matches!(part, Html::Open("summary")) {
                     summaries += 1;
                 }
@@ -614,6 +618,25 @@ fn unescape(text: &str) -> String {
     out + rest
 }
 
+/// `html` without its `<!-- comments -->`. `open` says whether one is still open from the HTML before, and is
+/// left saying whether one is open at the end.
+fn uncommented(html: &str, open: &mut bool) -> String {
+    let mut out = String::new();
+    let mut rest = html;
+    loop {
+        match (*open, rest.find(if *open { "-->" } else { "<!--" })) {
+            (true, Some(end)) => rest = &rest[end + 3..],
+            (true, None) => return out,
+            (false, Some(start)) => {
+                out.push_str(&rest[..start]);
+                rest = &rest[start + 4..];
+            }
+            (false, None) => return out + rest,
+        }
+        *open = !*open;
+    }
+}
+
 fn html_parts(html: &str) -> Vec<Html<'_>> {
     let mut parts = Vec::new();
     let mut rest = html;
@@ -892,6 +915,19 @@ mod tests {
         assert_eq!(urls, ["#12", "o/r#3", "a-b/c.d#44", "https://x.y/p#10", "#11"]);
         assert_eq!(reference("#1"), Some(("", "#1")));
         assert_eq!(reference("&#39; and #x"), None);
+    }
+
+    #[test]
+    fn comments_dont_show() {
+        let shown = |md: &str| plain(&grid(md, 80, true));
+        assert_eq!(shown("a <!-- inline --> b"), ["a  b"]);
+        assert_eq!(shown("before\n\n<!-- a block -->\n\nafter"), ["before", "", "after"]);
+        assert_eq!(shown("<!--\nseveral lines\n\nwith a gap\n-->\nafter"), ["after"]);
+        assert_eq!(shown("- item <!-- note -->\n- two"), ["• item ", "• two"]);
+        assert_eq!(shown("text\n<!-- right under text -->\nmore"), ["text", "", "more"], "it parts two paragraphs, as on GitHub");
+        assert_eq!(shown("<details><summary>S</summary>\n<!-- hidden -->\nbody\n</details>"), ["▾ S", "", "body "]);
+        assert_eq!(shown("`<!-- in code -->` stays"), ["<!-- in code --> stays"]);
+        assert!(shown("<!-- never closed\nrest").is_empty(), "one left open hides the rest, as on GitHub");
     }
 
     #[test]
