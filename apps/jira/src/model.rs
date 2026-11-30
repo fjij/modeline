@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::adf;
+
 /// Someone in Jira. Nobody, for an issue with no assignee, has an empty `id`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Person {
@@ -81,10 +83,176 @@ pub struct Issue {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Comment {
+    /// Jira's id for it.
+    pub id: String,
     pub author: Person,
     pub at: String,
-    /// As markdown.
+    /// As markdown, to show.
     pub body: String,
+    /// As Jira has it.
+    pub doc: serde_json::Value,
+}
+
+/// Text in Jira's rich format, as you edit it: markdown, and the nodes markdown can't say, like a mention
+/// or an attachment, which its `adf:` links stand for.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Rich {
+    pub markdown: String,
+    pub kept: Vec<serde_json::Value>,
+}
+
+impl Rich {
+    /// A document from Jira, to edit.
+    pub fn of(doc: &serde_json::Value) -> Rich {
+        let (markdown, kept) = adf::to_editable(doc);
+        Rich { markdown, kept }
+    }
+
+    /// The document it comes to, or why it can't be written.
+    pub fn doc(&self) -> Result<serde_json::Value, String> {
+        adf::from_markdown(&self.markdown, &self.kept)
+    }
+
+    /// As markdown to show: what Jira will have once it's written.
+    pub fn shown(&self) -> String {
+        self.doc().map_or(self.markdown.clone(), |doc| adf::to_markdown(&doc))
+    }
+}
+
+/// How a field's value is given, which is all the app needs to know of what kind of field it is.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Kind {
+    /// A line of text.
+    Text,
+    /// Rich text, written as markdown.
+    Rich,
+    Number,
+    /// A day, as 2026-12-01, and a time on a day.
+    Date,
+    DateTime,
+    /// One of the values Jira allows, or several.
+    Choice,
+    Choices,
+    User,
+    Users,
+    /// Words, like labels.
+    Words,
+    /// Another issue, by its key: a parent.
+    Issue,
+}
+
+/// Something a field can be set to that Jira knows by an id: an option, a person, a version.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Named {
+    pub id: String,
+    pub name: String,
+}
+
+/// A field Jira lets be set on an issue, from the issue's edit metadata.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Meta {
+    pub id: String,
+    pub name: String,
+    pub kind: Kind,
+    /// The values it can take, when Jira lists them.
+    pub allowed: Vec<Named>,
+    /// Whether it has a row of its own under the usual details, not one of theirs.
+    pub extra: bool,
+}
+
+impl Meta {
+    /// Its name as one word, as it's typed after `:set`: `story-points`.
+    pub fn slug(&self) -> String {
+        self.name.to_lowercase().split_whitespace().collect::<Vec<_>>().join("-")
+    }
+}
+
+/// What a field holds.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub enum Value {
+    #[default]
+    None,
+    /// A line of text, a day, a time or an issue's key.
+    Text(String),
+    Number(f64),
+    One(Named),
+    Many(Vec<Named>),
+    Words(Vec<String>),
+    Rich(Rich),
+}
+
+impl Value {
+    /// As a row or the plan shows it.
+    pub fn shown(&self) -> String {
+        let names = |all: &[Named]| all.iter().map(|one| one.name.clone()).collect::<Vec<_>>().join(", ");
+        match self {
+            Value::None => String::new(),
+            Value::Text(text) => text.clone(),
+            Value::Number(number) => number.to_string(),
+            Value::One(one) => one.name.clone(),
+            Value::Many(many) => names(many),
+            Value::Words(words) => words.join(" "),
+            Value::Rich(rich) => rich.markdown.lines().next().unwrap_or_default().to_string(),
+        }
+    }
+
+    /// As it's typed after `:set`, to change from.
+    pub fn typed(&self) -> String {
+        self.shown()
+    }
+}
+
+/// A field you've set, not yet written: what it's called and how it's given, what it's set to, and what
+/// Jira had when you set it, as shown, to tell if Jira's has changed since.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Set {
+    pub name: String,
+    pub kind: Kind,
+    pub to: Value,
+    pub was: String,
+}
+
+/// What `text` means for the field `meta`: its value, or why it isn't one. Nothing, or `none`, clears the
+/// field. `people` are who is known, for a field that takes them, and `zone` is the hours and minutes
+/// local time is from UTC, like `+0100`, for a time written without one.
+pub fn parse(meta: &Meta, text: &str, people: &[Person], zone: &str) -> Result<Value, String> {
+    let text = text.trim();
+    if text.is_empty() || (text.eq_ignore_ascii_case("none") && meta.kind != Kind::Text) {
+        return Ok(Value::None);
+    }
+    let day = |day: &str| {
+        let parts: Vec<&str> = day.split('-').collect();
+        let digits = |part: &str, len: usize| part.len() == len && part.chars().all(|c| c.is_ascii_digit());
+        matches!(parts.as_slice(), [y, m, d] if digits(y, 4) && digits(m, 2) && digits(d, 2) && (1..=12).contains(&m.parse().unwrap_or(0)) && (1..=31).contains(&d.parse().unwrap_or(0)))
+    };
+    let names: Vec<String> = meta.allowed.iter().map(|named| named.name.clone()).collect();
+    let choice = |name: &str| pick(name, &names, "value").map(|name| meta.allowed.iter().find(|named| named.name == name).cloned().unwrap_or_default());
+    let who: Vec<String> = people.iter().map(|person| person.name.clone()).collect();
+    let person = |name: &str| pick(name, &who, "one").map(|name| people.iter().find(|person| person.name == name).map(|person| Named { id: person.id.clone(), name }).unwrap_or_default());
+    let each = |one: &dyn Fn(&str) -> Result<Named, String>| text.split(',').map(str::trim).filter(|name| !name.is_empty()).map(one).collect::<Result<Vec<_>, _>>().map(Value::Many);
+    match meta.kind {
+        Kind::Text => Ok(Value::Text(text.to_string())),
+        Kind::Rich => Ok(Value::Rich(Rich { markdown: text.to_string(), kept: Vec::new() })),
+        Kind::Number => text.parse().map(Value::Number).map_err(|_| format!("{} is a number", meta.name)),
+        Kind::Date if day(text) => Ok(Value::Text(text.to_string())),
+        Kind::Date => Err(format!("{} is a day, like 2026-12-01", meta.name)),
+        Kind::DateTime => {
+            let (date, time) = text.split_once(['T', ' ']).unwrap_or((text, "00:00"));
+            let clock: Vec<&str> = time.split(':').collect();
+            let hour = |part: &str, most: u32| part.len() == 2 && part.parse::<u32>().is_ok_and(|n| n <= most);
+            match clock.as_slice() {
+                [h, m] if day(date) && hour(h, 23) && hour(m, 59) => Ok(Value::Text(format!("{date}T{h}:{m}:00.000{zone}"))),
+                _ => Err(format!("{} is a time, like 2026-12-01 09:30", meta.name)),
+            }
+        }
+        Kind::Choice => choice(text).map(Value::One),
+        Kind::Choices => each(&choice),
+        Kind::User => person(text).map(Value::One),
+        Kind::Users => each(&person),
+        Kind::Words => Ok(Value::Words(text.split_whitespace().map(str::to_string).collect())),
+        Kind::Issue => parse_key(text).map(Value::Text).ok_or(format!("{} is an issue, like DEMO-7", meta.name)),
+    }
 }
 
 /// A status an issue can move to, and the transition that takes it there.
@@ -98,10 +266,49 @@ pub struct Transition {
 /// What an open issue shows besides its row: fetched when it's opened, or just ahead of that.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Detail {
-    /// As markdown.
+    /// As markdown, to show, and as Jira has it.
     pub description: String,
+    pub doc: serde_json::Value,
     pub comments: Vec<Comment>,
     pub transitions: Vec<Transition>,
+    /// The fields Jira lets be set, besides the ones with commands of their own, and what each holds.
+    pub meta: Vec<Meta>,
+    pub values: BTreeMap<String, Value>,
+}
+
+impl Detail {
+    /// The fields that have rows of their own, in Jira's order.
+    pub fn extras(&self) -> Vec<&Meta> {
+        self.meta.iter().filter(|meta| meta.extra).collect()
+    }
+
+    /// What the field `id` holds, as shown.
+    pub fn has(&self, id: &str) -> String {
+        self.values.get(id).map(Value::shown).unwrap_or_default()
+    }
+}
+
+/// An open issue's detail as it will be once `change` is written: its description, and its comments
+/// changed or marked as going.
+pub fn shown_detail(detail: &Detail, change: Option<&Change>) -> Detail {
+    let Some(change) = change else { return detail.clone() };
+    let comment = |comment: &Comment| match (change.deleted.contains(&comment.id), change.edited.get(&comment.id)) {
+        (true, _) => Comment { body: "*Deleted when written*".into(), ..comment.clone() },
+        (false, Some(rich)) => Comment { body: rich.shown(), ..comment.clone() },
+        (false, None) => comment.clone(),
+    };
+    Detail { description: change.description.as_ref().map_or(detail.description.clone(), Rich::shown), comments: detail.comments.iter().map(comment).collect(), ..detail.clone() }
+}
+
+/// Drops from `change` what the issue's `detail` already says, and what's about comments that have gone.
+pub fn settle_detail(change: &mut Change, detail: &Detail) {
+    if change.description.as_ref() == Some(&Rich::of(&detail.doc)) {
+        change.description = None;
+    }
+    change.fields.retain(|id, set| set.to.shown() != detail.has(id));
+    let doc_of = |id: &str| detail.comments.iter().find(|comment| comment.id == id).map(|comment| Rich::of(&comment.doc));
+    change.edited.retain(|id, rich| doc_of(id).is_some_and(|has| has != *rich));
+    change.deleted.retain(|id| doc_of(id).is_some());
 }
 
 /// The ids of the custom fields the app reads, which differ from site to site.
@@ -252,6 +459,13 @@ pub struct Change {
     pub versions: ListEdit,
     /// Comments to add, oldest first.
     pub comments: Vec<String>,
+    pub summary: Option<String>,
+    pub description: Option<Rich>,
+    /// The other fields you've set, by Jira's id for each.
+    pub fields: BTreeMap<String, Set>,
+    /// Comments of yours to change, by their ids, and the ids of ones to delete.
+    pub edited: BTreeMap<String, Rich>,
+    pub deleted: Vec<String>,
 }
 
 /// Your staged changes, by issue key.
@@ -270,6 +484,7 @@ pub fn stage(edits: &mut Edits, issue: &Issue, f: impl FnOnce(&mut Change)) {
     settle(&mut change.assignee, &issue.assignee);
     settle(&mut change.sprint, &issue.sprint);
     settle(&mut change.priority, &issue.priority);
+    settle(&mut change.summary, &issue.summary);
     change.labels.settle(&issue.labels);
     change.components.settle(&issue.components);
     change.versions.settle(&issue.versions);
@@ -288,6 +503,7 @@ pub fn applied(issue: &Issue, change: Option<&Change>, statuses: &BTreeMap<Strin
         assignee: change.assignee.clone().unwrap_or(issue.assignee.clone()),
         sprint: change.sprint.clone().unwrap_or(issue.sprint.clone()),
         priority: change.priority.clone().unwrap_or(issue.priority.clone()),
+        summary: change.summary.clone().unwrap_or(issue.summary.clone()),
         labels: change.labels.applied(&issue.labels),
         components: change.components.applied(&issue.components),
         versions: change.versions.applied(&issue.versions),
@@ -302,6 +518,10 @@ pub struct Fields {
     pub labels: ListEdit,
     pub components: ListEdit,
     pub versions: ListEdit,
+    pub summary: Option<String>,
+    pub description: Option<Rich>,
+    /// The other fields, each by Jira's id.
+    pub set: Vec<(String, Set)>,
 }
 
 /// One API call of a `:w`.
@@ -314,12 +534,15 @@ pub enum Op {
     Sprint { key: String, to: Sprint },
     Transition { key: String, to: String },
     Comment { key: String, body: String },
+    /// Changes a comment of yours, and deletes one.
+    EditComment { key: String, id: String, body: Rich },
+    DeleteComment { key: String, id: String },
 }
 
 impl Op {
     pub fn key(&self) -> &str {
         match self {
-            Op::Create { key, .. } | Op::Fields { key, .. } | Op::Assign { key, .. } | Op::Sprint { key, .. } | Op::Transition { key, .. } | Op::Comment { key, .. } => key,
+            Op::Create { key, .. } | Op::Fields { key, .. } | Op::Assign { key, .. } | Op::Sprint { key, .. } | Op::Transition { key, .. } | Op::Comment { key, .. } | Op::EditComment { key, .. } | Op::DeleteComment { key, .. } => key,
         }
     }
 
@@ -327,26 +550,29 @@ impl Op {
     pub fn about(&self, to: &str) -> Op {
         let mut op = self.clone();
         match &mut op {
-            Op::Create { key, .. } | Op::Fields { key, .. } | Op::Assign { key, .. } | Op::Sprint { key, .. } | Op::Transition { key, .. } | Op::Comment { key, .. } => *key = to.to_string(),
+            Op::Create { key, .. } | Op::Fields { key, .. } | Op::Assign { key, .. } | Op::Sprint { key, .. } | Op::Transition { key, .. } | Op::Comment { key, .. } | Op::EditComment { key, .. } | Op::DeleteComment { key, .. } => *key = to.to_string(),
         }
         op
     }
 }
 
-/// The calls that write `edits`: a chain for each issue, whose calls run in order. Its fields go first and
-/// its comments last, so a comment about a move lands after it. A new issue is made first, with all the
+/// The calls that write `edits`: a chain for each issue, whose calls run in order. Its fields go first, all
+/// in one call, and its comments last, so a comment about a move lands after it. A new issue is made first, with all the
 /// one call can say; its sprint, its move to another status and its comments follow.
 pub fn plan(edits: &Edits) -> Vec<Vec<Op>> {
     let chain = |(key, change): (&String, &Change)| {
         let key = || key.clone();
-        let fields = Fields { priority: change.priority.clone(), labels: change.labels.clone(), components: change.components.clone(), versions: change.versions.clone() };
+        let set = change.fields.iter().map(|(id, set)| (id.clone(), set.clone())).collect();
+        let fields = Fields { priority: change.priority.clone(), labels: change.labels.clone(), components: change.components.clone(), versions: change.versions.clone(), summary: change.summary.clone(), description: change.description.clone(), set };
         let create = change.new.clone().map(|new| Op::Create { key: key(), new, assignee: change.assignee.clone().unwrap_or_default(), fields: fields.clone() });
+        let edited = change.edited.iter().map(|(id, body)| Op::EditComment { key: key(), id: id.clone(), body: body.clone() });
+        let deleted = change.deleted.iter().map(|id| Op::DeleteComment { key: key(), id: id.clone() });
         let fields = (fields != Fields::default() && create.is_none()).then(|| Op::Fields { key: key(), fields });
         let assign = change.assignee.clone().filter(|_| create.is_none()).map(|to| Op::Assign { key: key(), to });
         let sprint = change.sprint.clone().map(|to| Op::Sprint { key: key(), to });
         let transition = change.status.clone().map(|to| Op::Transition { key: key(), to });
         let comments = change.comments.iter().map(|body| Op::Comment { key: key(), body: body.clone() });
-        create.into_iter().chain(fields).chain(assign).chain(sprint).chain(transition).chain(comments).collect()
+        create.into_iter().chain(fields).chain(assign).chain(sprint).chain(transition).chain(edited).chain(deleted).chain(comments).collect()
     };
     edits.iter().map(chain).filter(|chain: &Vec<Op>| !chain.is_empty()).collect()
 }
@@ -357,7 +583,12 @@ pub fn drop_op(edits: &mut Edits, op: &Op) {
     match op {
         // Without the issue there's nothing for its other edits to be about.
         Op::Create { .. } => *change = Change::default(),
-        Op::Fields { .. } => (change.priority, change.labels, change.components, change.versions) = Default::default(),
+        Op::Fields { .. } => {
+            (change.priority, change.labels, change.components, change.versions) = Default::default();
+            (change.summary, change.description, change.fields) = Default::default();
+        }
+        Op::EditComment { id, .. } => _ = change.edited.remove(id),
+        Op::DeleteComment { id, .. } => change.deleted.retain(|deleted| deleted != id),
         Op::Assign { .. } => change.assignee = None,
         Op::Sprint { .. } => change.sprint = None,
         Op::Transition { .. } => change.status = None,
@@ -377,11 +608,11 @@ pub fn written(board: &mut Board, edits: &mut Edits, op: &Op) {
     let change = edits.get(op.key()).cloned().unwrap_or_default();
     let only = match op {
         Op::Create { .. } => return,
-        Op::Fields { .. } => Change { priority: change.priority, labels: change.labels, components: change.components, versions: change.versions, ..Change::default() },
+        Op::Fields { .. } => Change { priority: change.priority, labels: change.labels, components: change.components, versions: change.versions, summary: change.summary, ..Change::default() },
         Op::Assign { to, .. } => Change { assignee: Some(to.clone()), ..Change::default() },
         Op::Sprint { to, .. } => Change { sprint: Some(to.clone()), ..Change::default() },
         Op::Transition { to, .. } => Change { status: Some(to.clone()), ..Change::default() },
-        Op::Comment { .. } => Change::default(),
+        Op::Comment { .. } | Op::EditComment { .. } | Op::DeleteComment { .. } => Change::default(),
     };
     if let Some(issue) = board.issues.get(op.key()) {
         let now = applied(issue, Some(&only), &board.statuses);
@@ -846,5 +1077,80 @@ pub mod tests {
         let two = &board.issues["A-2"];
         assert_eq!((Grouping::Status.of(two), Grouping::Sprint.of(two), Grouping::Assignee.of(two)), ("Done".into(), "3".into(), String::new()));
         assert_eq!(project_of("DEMO-12"), "DEMO");
+    }
+
+    fn meta(id: &str, name: &str, kind: Kind) -> Meta {
+        Meta { id: id.into(), name: name.into(), kind, allowed: Vec::new(), extra: true }
+    }
+
+    #[test]
+    fn what_is_typed_becomes_a_fields_value_or_says_why_not() {
+        let people = [ana(), Person { id: "b2".into(), name: "Bo Chen".into(), avatar: String::new() }];
+        let read = |kind: Kind, text: &str| parse(&meta("f", "Due date", kind), text, &people, "+0100");
+        assert_eq!(read(Kind::Text, " as is "), Ok(Value::Text("as is".into())));
+        assert_eq!((read(Kind::Number, "8.5"), read(Kind::Number, "eight")), (Ok(Value::Number(8.5)), Err("Due date is a number".into())));
+        assert_eq!((read(Kind::Date, "2026-12-01"), read(Kind::Date, "none"), read(Kind::Date, "")), (Ok(Value::Text("2026-12-01".into())), Ok(Value::None), Ok(Value::None)));
+        assert!(read(Kind::Date, "2026-13-01").is_err() && read(Kind::Date, "tomorrow").unwrap_err().contains("like 2026-12-01"));
+        assert_eq!(read(Kind::DateTime, "2026-12-01 09:30"), Ok(Value::Text("2026-12-01T09:30:00.000+0100".into())));
+        assert_eq!(read(Kind::DateTime, "2026-12-01"), Ok(Value::Text("2026-12-01T00:00:00.000+0100".into())), "a day alone is its start");
+        assert!(read(Kind::DateTime, "2026-12-01 25:00").is_err());
+        assert_eq!(read(Kind::User, "bo"), Ok(Value::One(Named { id: "b2".into(), name: "Bo Chen".into() })));
+        assert_eq!(read(Kind::Users, "bo, ana").map(|value| value.shown()), Ok("Bo Chen, Ana Diaz".into()));
+        assert!(read(Kind::User, "zed").unwrap_err().starts_with("No one called zed"));
+        assert_eq!(read(Kind::Words, "alpha  beta"), Ok(Value::Words(vec!["alpha".into(), "beta".into()])));
+        assert_eq!((read(Kind::Issue, "demo-7"), read(Kind::Issue, "seven").is_err()), (Ok(Value::Text("DEMO-7".into())), true));
+        let team = Meta { allowed: vec![Named { id: "1".into(), name: "Platform".into() }, Named { id: "2".into(), name: "Ingest".into() }], ..meta("t", "Team", Kind::Choice) };
+        assert_eq!(parse(&team, "ing", &[], ""), Ok(Value::One(Named { id: "2".into(), name: "Ingest".into() })));
+        assert!(parse(&team, "web", &[], "").unwrap_err().contains("There's Platform, Ingest"));
+        assert_eq!(meta("x", "Story point  Estimate", Kind::Number).slug(), "story-point-estimate");
+    }
+
+    #[test]
+    fn text_and_fields_are_written_in_one_call_and_comments_after() {
+        let set = Set { name: "Due date".into(), kind: Kind::Date, to: Value::Text("2026-12-01".into()), was: String::new() };
+        let rich = |text: &str| Rich { markdown: text.into(), kept: Vec::new() };
+        let change = Change {
+            summary: Some("New".into()),
+            description: Some(rich("**Now**")),
+            priority: Some("High".into()),
+            fields: BTreeMap::from([("duedate".to_string(), set.clone())]),
+            edited: BTreeMap::from([("9".to_string(), rich("changed"))]),
+            deleted: vec!["8".into()],
+            comments: vec!["new".into()],
+            ..Change::default()
+        };
+        let mut edits = Edits::from([("A-1".to_string(), change)]);
+        let chain = plan(&edits).remove(0);
+        let fields = Fields { summary: Some("New".into()), description: Some(rich("**Now**")), priority: Some("High".into()), set: vec![("duedate".into(), set)], ..Fields::default() };
+        let key = || "A-1".to_string();
+        assert_eq!(chain, [Op::Fields { key: key(), fields }, Op::EditComment { key: key(), id: "9".into(), body: rich("changed") }, Op::DeleteComment { key: key(), id: "8".into() }, Op::Comment { key: key(), body: "new".into() }]);
+        // A call that worked takes its edits with it, and the row shows what was written.
+        let mut board = Board::default();
+        board.learn([issue("A-1", "To Do", Category::Todo)]);
+        written(&mut board, &mut edits, &chain[0]);
+        assert_eq!((board.issues["A-1"].summary.as_str(), board.issues["A-1"].priority.as_str()), ("New", "High"));
+        assert_eq!(edits["A-1"], Change { edited: BTreeMap::from([("9".to_string(), rich("changed"))]), deleted: vec!["8".into()], comments: vec!["new".into()], ..Change::default() });
+        chain[1..].iter().for_each(|op| written(&mut board, &mut edits, op));
+        assert!(edits.is_empty());
+    }
+
+    #[test]
+    fn what_jira_already_has_of_an_issues_text_and_fields_is_no_change() {
+        let doc = |text: &str| serde_json::json!({ "type": "doc", "version": 1, "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": text }] }] });
+        let said = Comment { id: "9".into(), body: "mine".into(), doc: doc("mine"), ..Comment::default() };
+        let detail = Detail { description: "As it was".into(), doc: doc("As it was"), comments: vec![said], values: BTreeMap::from([("duedate".to_string(), Value::Text("2026-12-01".into()))]), ..Detail::default() };
+        let rich = |text: &str| Rich { markdown: text.into(), kept: Vec::new() };
+        let set = |to: &str| Set { name: "Due date".into(), kind: Kind::Date, to: Value::Text(to.into()), was: "2026-11-01".into() };
+        let mut change = Change { description: Some(rich("As it was")), fields: BTreeMap::from([("duedate".to_string(), set("2026-12-01"))]), edited: BTreeMap::from([("9".to_string(), rich("mine")), ("7".to_string(), rich("gone"))]), deleted: vec!["7".into()], ..Change::default() };
+        settle_detail(&mut change, &detail);
+        assert_eq!(change, Change::default(), "what's the same as Jira's, or about a comment that's gone, is dropped");
+        let mut change = Change { description: Some(rich("As it is **now**")), fields: BTreeMap::from([("duedate".to_string(), set("2027-01-01"))]), edited: BTreeMap::from([("9".to_string(), rich("mine, changed"))]), deleted: vec!["9".into()], ..Change::default() };
+        let staged = change.clone();
+        settle_detail(&mut change, &detail);
+        assert_eq!(change, staged);
+        // The issue shows as it will be.
+        let shown = shown_detail(&detail, Some(&Change { deleted: Vec::new(), ..staged.clone() }));
+        assert_eq!((shown.description.as_str(), shown.comments[0].body.as_str()), ("As it is **now**", "mine, changed"));
+        assert_eq!(shown_detail(&detail, Some(&staged)).comments[0].body, "*Deleted when written*");
     }
 }

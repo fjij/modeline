@@ -30,7 +30,7 @@ use web_sys::{CanvasRenderingContext2d, Event, HtmlCanvasElement, HtmlElement, H
 
 use commands::{Action, Scope, Takes};
 use keymap::{Keymap, Mode};
-use model::{Board, Change, Detail, Edits, Group, Grouping, Issue, NewIssue, Op, Person, Sprint, Stands};
+use model::{Board, Change, Detail, Edits, Group, Grouping, Issue, NewIssue, Op, Person, Rich, Sprint, Stands};
 use render::{Frame, OpState, Theme};
 use vimui::plan::Step;
 use view::{Column, Field, Heading, IssueRow, Laid, ListRow, Rows, ITEM_H, LINE_H};
@@ -152,9 +152,20 @@ enum Editing {
     Config,
     /// A comment on these issues: a new one, or the draft it takes the place of.
     Comment { keys: Vec<String>, replaces: Option<usize> },
-    /// The description of the new issue with this key.
-    Description(String),
+    /// Rich text of the issue `key`, written as markdown. `kept` are the nodes its `adf:` links stand for.
+    Rich { key: String, what: RichOf, kept: Vec<serde_json::Value> },
 }
+
+/// Which of an issue's rich texts: its description, a comment of yours by its id, or a field by its id.
+#[derive(Clone, Debug, PartialEq)]
+enum RichOf {
+    Description,
+    Comment(String),
+    Field(String),
+}
+
+/// What editing something of an issue says while Jira hasn't yet said what can be edited.
+const LOADING: &str = "Still loading the issue. Try again in a moment";
 
 /// The `:w` plan and how each call is going.
 type Plan = vimui::plan::Plan<Op>;
@@ -810,6 +821,9 @@ impl App {
             // The keys that put the caret in text write what the cursor is on: on the strip the view's filter,
             // on a new issue its summary, and on any other issue a comment.
             Action::Insert if self.screen == Screen::Main && self.on_strip => self.edit_view(),
+            // In an open issue, what the cursor's row holds: its summary, a detail, its description, a
+            // comment of yours.
+            Action::Insert if matches!(self.screen, Screen::Issue(_)) && self.edit_row(self.at().row) => {}
             Action::Insert if self.focused().iter().any(|key| model::is_new(key)) => self.run(Action::Summary, None),
             Action::Insert => self.run(Action::Comment, None),
             _ => match self.screen.clone() {
@@ -1024,8 +1038,14 @@ impl App {
             Action::Visual => view.at.anchor = view.at.anchor.xor(Some(cursor)),
             Action::Fold | Action::FoldOpen | Action::FoldClose | Action::FoldAll | Action::UnfoldAll => self.fold_issue(key, action),
             Action::Open => self.open_row(key, cursor, row),
-            Action::Done => match row {
-                IssueRow::Draft(d) | IssueRow::DraftLine(d, _) => self.set_draft(&[key.to_string()], Some(d), ""),
+            Action::Done => match (row, self.comment_at(key, row)) {
+                (IssueRow::Draft(d) | IssueRow::DraftLine(d, _), _) => self.set_draft(&[key.to_string()], Some(d), ""),
+                // A comment of yours is deleted when the plan is written. Doing it again takes that back.
+                (_, Some((id, true))) => self.edit_detail(key, "delete your comment on", |change, _| match change.deleted.iter().position(|deleted| *deleted == id) {
+                    Some(at) => _ = change.deleted.remove(at),
+                    None => change.deleted.push(id.clone()),
+                }),
+                (_, Some((_, false))) => self.message = "Only your own comments can be deleted".into(),
                 _ => self.remove_new(),
             },
             _ => {}
@@ -1035,16 +1055,9 @@ impl App {
     /// Does what Enter does on a row of an open issue: edits a detail, folds a heading or a comment, opens a
     /// <details> or follows a link, or writes a comment.
     fn open_row(&mut self, key: &str, i: usize, row: IssueRow) {
-        let ask = |app: &mut Self, action: Action| app.open_cmd(&format!("{} ", commands::of(action).name));
         match row {
-            IssueRow::Field(Field::Status) => ask(self, Action::Status),
-            IssueRow::Field(Field::Assignee) => ask(self, Action::Assign),
-            IssueRow::Field(Field::Sprint) => ask(self, Action::Sprint),
-            IssueRow::Field(Field::Priority) => ask(self, Action::Priority),
-            IssueRow::Field(Field::Labels) => ask(self, Action::Labels),
-            IssueRow::Field(Field::Components) => ask(self, Action::Components),
-            IssueRow::Field(Field::Versions) => ask(self, Action::Versions),
-            IssueRow::Field(Field::Parent) => {
+            // Enter on a parent goes to it. The keys that edit change it.
+            IssueRow::Field(Field::Parent) if self.shown.get(key).is_some_and(|issue| !issue.parent.is_empty()) => {
                 if let Some(parent) = self.shown.get(key).and_then(|issue| model::parse_key(issue.parent.split(' ').next()?)) {
                     self.open_issue(parent);
                 }
@@ -1064,10 +1077,158 @@ impl App {
                 self.open_comment(vec![key.to_string()], Some(d), &text);
             }
             IssueRow::Compose => self.open_comment(vec![key.to_string()], None, ""),
-            // An issue that isn't written yet has its summary and description changed from where they show.
-            IssueRow::Title if model::is_new(key) => self.run(Action::Summary, None),
-            IssueRow::Empty if model::is_new(key) => self.say(Action::Describe, ""),
-            IssueRow::Title | IssueRow::Field(_) | IssueRow::Empty => {}
+            // An issue's summary, details and missing description are changed from where they show.
+            IssueRow::Title | IssueRow::Field(_) | IssueRow::Extra(_) | IssueRow::Empty => _ = self.edit_row(i),
+        }
+    }
+
+    /// The comment the open issue's `row` is of or in, if it's one Jira has: its id, and whether it's yours.
+    fn comment_at(&self, key: &str, row: IssueRow) -> Option<(String, bool)> {
+        let c = match row {
+            IssueRow::Author(c) => c,
+            IssueRow::Text(block, _) if block > 0 => block - 1,
+            _ => return None,
+        };
+        let comment = self.details.get(key)?.comments.get(c)?;
+        Some((comment.id.clone(), comment.author.id == self.board.me.id))
+    }
+
+    /// Starts editing what row `i` of the open issue holds, where it can be edited from its row: the
+    /// summary on the command line, a detail by the command that sets it, with what it holds now to change,
+    /// and the description or a comment of yours in the panel. Says whether the row is one of those.
+    fn edit_row(&mut self, i: usize) -> bool {
+        let Screen::Issue(key) = self.screen.clone() else { return false };
+        let Some(&row) = self.laid.rows.rows.get(i) else { return false };
+        let ask = |app: &mut Self, action: Action| app.open_cmd(&format!("{} ", commands::of(action).name));
+        let detail = self.details.get(&key);
+        // A field set the general way: Jira's id for it and its name.
+        let general = match row {
+            IssueRow::Field(field) => view::field_id(field, &self.board.fields, detail).map(|id| (id, field.label().to_string())),
+            IssueRow::Extra(n) => detail.and_then(|detail| detail.extras().get(n).map(|meta| (meta.id.clone(), meta.name.clone()))),
+            _ => None,
+        };
+        match row {
+            IssueRow::Title => {
+                let summary = self.shown.get(&key).map(|issue| issue.summary.clone()).unwrap_or_default();
+                self.open_cmd(&format!("summary {summary}"));
+            }
+            IssueRow::Field(Field::Status) => ask(self, Action::Status),
+            IssueRow::Field(Field::Assignee) => ask(self, Action::Assign),
+            IssueRow::Field(Field::Sprint) => ask(self, Action::Sprint),
+            IssueRow::Field(Field::Priority) => ask(self, Action::Priority),
+            IssueRow::Field(Field::Labels) => ask(self, Action::Labels),
+            IssueRow::Field(Field::Components) => ask(self, Action::Components),
+            IssueRow::Field(Field::Versions) => ask(self, Action::Versions),
+            IssueRow::Field(_) | IssueRow::Extra(_) => match (general, detail) {
+                (_, None) => self.message = LOADING.into(),
+                (Some((id, name)), Some(detail)) => match detail.meta.iter().find(|meta| meta.id == id) {
+                    Some(meta) => self.set_field(std::slice::from_ref(&key), &meta.slug(), ""),
+                    None => self.message = format!("Jira doesn't let {name} be set on this issue"),
+                },
+                (None, Some(_)) => self.message = "Jira sets this itself".into(),
+            },
+            IssueRow::Description | IssueRow::Text(0, _) | IssueRow::Empty => self.open_rich(&key, RichOf::Description),
+            _ => match self.comment_at(&key, row) {
+                Some((id, true)) => self.open_rich(&key, RichOf::Comment(id)),
+                _ => return false,
+            },
+        }
+        true
+    }
+
+    /// Opens the panel on rich text of the issue `key`, as markdown: what you've staged for it, or what
+    /// Jira has.
+    fn open_rich(&mut self, key: &str, what: RichOf) {
+        let new = self.edits.get(key).and_then(|change| change.new.as_ref());
+        let (change, detail) = (self.edits.get(key), self.details.get(key));
+        let found = match (&what, new, detail) {
+            (RichOf::Description, Some(new), _) => Some(("Description of the new issue".to_string(), Rich { markdown: new.description.clone(), kept: Vec::new() })),
+            (RichOf::Description, None, Some(detail)) => Some((format!("Description of {key}"), change.and_then(|change| change.description.clone()).unwrap_or_else(|| Rich::of(&detail.doc)))),
+            (RichOf::Comment(id), _, Some(detail)) => detail.comments.iter().find(|comment| comment.id == *id).map(|comment| (format!("Your comment on {key}"), change.and_then(|change| change.edited.get(id).cloned()).unwrap_or_else(|| Rich::of(&comment.doc)))),
+            (RichOf::Field(id), _, Some(detail)) => detail.meta.iter().find(|meta| meta.id == *id).map(|meta| {
+                let held = change.and_then(|change| change.fields.get(id)).map(|set| &set.to).or(detail.values.get(id));
+                let rich = match held {
+                    Some(model::Value::Rich(rich)) => rich.clone(),
+                    _ => Rich::default(),
+                };
+                (format!("{} of {key}", meta.name), rich)
+            }),
+            _ => None,
+        };
+        let Some((title, rich)) = found else { return self.message = LOADING.into() };
+        self.editing = Editing::Rich { key: key.to_string(), what, kept: rich.kept };
+        self.panel.open(&title, &rich.markdown, &page::plain);
+    }
+
+    /// Stages rich text of the issue `key`, which has been checked to be something Jira can take.
+    fn set_rich(&mut self, key: &str, what: RichOf, rich: Rich) {
+        if model::is_new(key) {
+            return self.edit_new(&[key.to_string()], |new| new.description = rich.markdown.clone());
+        }
+        self.edit_detail(key, "write to", |change, detail| match &what {
+            RichOf::Description => change.description = Some(rich.clone()),
+            RichOf::Comment(id) => _ = change.edited.insert(id.clone(), rich.clone()),
+            RichOf::Field(id) => {
+                if let Some(meta) = detail.meta.iter().find(|meta| meta.id == *id) {
+                    change.fields.insert(id.clone(), model::Set { name: meta.name.clone(), kind: meta.kind, to: model::Value::Rich(rich.clone()), was: detail.has(id) });
+                }
+            }
+        });
+    }
+
+    /// Stages a change to what the issue `key` has beyond its row: its description, comments and other
+    /// fields. `f` makes it, given what Jira has. What's set back to what Jira has is no longer a change.
+    fn edit_detail(&mut self, key: &str, what: &str, f: impl Fn(&mut Change, &Detail)) {
+        if self.planning() {
+            return;
+        }
+        let Some(detail) = self.details.get(key) else { return self.message = LOADING.into() };
+        let change = self.edits.entry(key.to_string()).or_default();
+        f(change, detail);
+        model::settle_detail(change, detail);
+        if *change == Change::default() {
+            self.edits.remove(key);
+        }
+        self.changed();
+        self.did(what, &[key.to_string()]);
+    }
+
+    /// Sets the field called `field` on each of `keys` to what `value` says. A field with a command of its
+    /// own is set by that; with no value, the command line opens on what the field holds, to change it.
+    fn set_field(&mut self, keys: &[String], field: &str, value: &str) {
+        let own = [("summary", Action::Summary), ("status", Action::Status), ("assignee", Action::Assign), ("priority", Action::Priority), ("sprint", Action::Sprint), ("labels", Action::Labels), ("components", Action::Components), ("fix-versions", Action::Versions)];
+        let field = field.to_lowercase();
+        if let Some((_, action)) = own.iter().find(|(name, _)| *name == field) {
+            return if value.is_empty() { self.run(*action, None) } else { self.say(*action, value) };
+        }
+        let Some(key) = keys.first() else { return self.did("", &[]) };
+        if field == "description" {
+            return self.open_rich(key, RichOf::Description);
+        }
+        // Local time's distance from UTC, for a time typed without one.
+        let minutes = -js_sys::Date::new_0().get_timezone_offset() as i32;
+        let zone = format!("{}{:02}{:02}", if minutes < 0 { '-' } else { '+' }, minutes.abs() / 60, minutes.abs() % 60);
+        let people = self.known_people();
+        for key in keys {
+            let Some(detail) = self.details.get(key) else {
+                self.ensure_issue(key);
+                return self.message = format!("Still finding out what can be set on {key}. Try again in a moment");
+            };
+            let Some(meta) = detail.meta.iter().find(|meta| meta.slug() == field).cloned() else {
+                let names: Vec<String> = own.iter().map(|(name, _)| name.to_string()).chain(detail.meta.iter().map(model::Meta::slug)).collect();
+                return self.message = format!("{key} has no field called {field} to set. There's {}", names.join(", "));
+            };
+            let staged = self.edits.get(key).and_then(|change| change.fields.get(&meta.id)).map(|set| &set.to);
+            let now = staged.or(detail.values.get(&meta.id)).map(model::Value::typed).unwrap_or_default();
+            match (meta.kind, value.is_empty()) {
+                (model::Kind::Rich, _) => return self.open_rich(key, RichOf::Field(meta.id)),
+                (_, true) => return self.open_cmd(&format!("set {} {now}", meta.slug())),
+                _ => {}
+            }
+            match model::parse(&meta, value, &people, &zone) {
+                Ok(to) => self.edit_detail(key, &format!("set {} of", meta.name.to_lowercase()), |change, detail| _ = change.fields.insert(meta.id.clone(), model::Set { name: meta.name.clone(), kind: meta.kind, to: to.clone(), was: detail.has(&meta.id) })),
+                Err(e) => return self.message = e,
+            }
         }
     }
 
@@ -1467,8 +1628,21 @@ impl App {
         let asked_in = self.new_in.take();
         match action {
             Action::New => self.new_issue(arg, asked_in),
-            Action::Summary if arg.trim().is_empty() => self.message = "A new issue needs a summary".into(),
-            Action::Summary => self.edit_new(&keys, |new| new.summary = arg.trim().to_string()),
+            Action::Summary if arg.trim().is_empty() => self.message = "An issue needs a summary".into(),
+            // An issue Jira has takes a new summary as an edit like any other.
+            Action::Summary => {
+                let (new, written): (Vec<String>, Vec<String>) = keys.iter().cloned().partition(|key| model::is_new(key));
+                if !new.is_empty() {
+                    self.edit_new(&new, |new| new.summary = arg.trim().to_string());
+                }
+                if !written.is_empty() {
+                    self.edit(&written, "change the summary of", |_, change| change.summary = Some(arg.trim().to_string()));
+                }
+            }
+            Action::Set => {
+                let (field, value) = arg.trim().split_once(' ').unwrap_or((arg.trim(), ""));
+                self.set_field(&keys, field, value.trim());
+            }
             Action::Kind => {
                 // The project's types, once Jira has said them. Until then any name is taken.
                 let project = keys.iter().find_map(|key| self.edits.get(key)?.new.as_ref()).map(|new| new.project.clone()).unwrap_or_default();
@@ -1478,13 +1652,9 @@ impl App {
                     Err(e) => self.message = e,
                 }
             }
-            Action::Describe => match keys.first().filter(|key| model::is_new(key)) {
-                Some(key) => {
-                    let text = self.edits.get(key).and_then(|change| change.new.as_ref()).map(|new| new.description.clone()).unwrap_or_default();
-                    self.editing = Editing::Description(key.clone());
-                    self.panel.open("Description of the new issue", &text, &page::plain);
-                }
-                None => self.message = WRITTEN.into(),
+            Action::Describe => match keys.first() {
+                Some(key) => self.open_rich(key, RichOf::Description),
+                None => self.did("", &[]),
             },
             Action::Refresh if arg.is_empty() => self.refresh(),
             Action::Refresh => match model::parse_key(arg) {
@@ -1699,6 +1869,7 @@ impl App {
         let text = |(row, line): (&IssueRow, &Option<vimui::markdown::Line>)| match row {
             IssueRow::Title => format!("{} {} {}", issue.summary, render::subtitle(issue), issue.status),
             IssueRow::Field(field) => format!("{} {}", field.label(), render::field_text(*field, issue)),
+            IssueRow::Extra(n) => detail.and_then(|detail| detail.extras().get(*n).map(|meta| format!("{} {}", meta.name, detail.has(&meta.id)))).unwrap_or_default(),
             IssueRow::Description => "Description".into(),
             IssueRow::Comments => "Comments".into(),
             IssueRow::Empty => "No description".into(),
@@ -1768,10 +1939,26 @@ impl App {
                 let parts = [who, priority, fields.labels.shown("labels"), fields.components.shown("components"), fields.versions.shown("fix versions"), described];
                 std::iter::once(format!("create {} in {}", new.kind, new.project)).chain(parts.into_iter().flatten()).collect::<Vec<_>>().join(" · ")
             }
-            Op::Fields { fields, .. } => {
+            Op::Fields { key, fields } => {
                 let priority = fields.priority.as_ref().map(|priority| format!("priority {priority}"));
-                let parts = [priority, fields.labels.shown("labels"), fields.components.shown("components"), fields.versions.shown("fix versions")];
-                parts.into_iter().flatten().collect::<Vec<_>>().join(" · ")
+                let or_none = |value: &str| if value.is_empty() { "none".to_string() } else { value.to_string() };
+                let has = self.board.issues.get(key).map(|issue| issue.summary.clone()).unwrap_or_default();
+                let summary = fields.summary.as_ref().map(|summary| format!("summary: {has} → {summary}"));
+                let description = fields.description.as_ref().map(|_| "description".to_string());
+                // Each field from what it was to what it will be. If Jira's has changed since, the plan says
+                // so, since the write would put yours over it.
+                let set = fields.set.iter().map(|(id, set)| {
+                    let now = self.details.get(key).map(|detail| detail.has(id)).filter(|now| *now != set.was);
+                    let meanwhile = now.map(|now| format!(" (Jira now has {})", or_none(&now))).unwrap_or_default();
+                    Some(format!("{}: {} → {}{meanwhile}", set.name.to_lowercase(), or_none(&set.was), or_none(&set.to.shown())))
+                });
+                let parts = [summary, description, priority, fields.labels.shown("labels"), fields.components.shown("components"), fields.versions.shown("fix versions")];
+                parts.into_iter().chain(set).flatten().collect::<Vec<_>>().join(" · ")
+            }
+            Op::EditComment { body, .. } => format!("change your comment: {}", body.markdown.lines().next().unwrap_or_default()),
+            Op::DeleteComment { key, id } => {
+                let comment = self.details.get(key).and_then(|detail| detail.comments.iter().find(|comment| comment.id == *id));
+                format!("delete your comment: {}", comment.map_or("", |comment| comment.body.lines().next().unwrap_or_default()))
             }
             Op::Assign { to, .. } if to.is_nobody() => "unassign".into(),
             Op::Assign { to, .. } => format!("assign to {}", to.name),
@@ -1893,7 +2080,8 @@ impl App {
                     _ => model::written(&mut self.board, &mut self.edits, op),
                 }
                 // A comment shows as Jira has it, and a move changes where the issue can go next.
-                if matches!(op, Op::Comment { .. } | Op::Transition { .. }) {
+                let detail = matches!(op, Op::Fields { fields, .. } if fields.summary.is_some() || fields.description.is_some() || !fields.set.is_empty());
+                if detail || matches!(op, Op::Comment { .. } | Op::Transition { .. } | Op::EditComment { .. } | Op::DeleteComment { .. }) {
                     self.stale.insert(op.key().to_string());
                     if self.screen == Screen::Issue(op.key().to_string()) {
                         self.ensure_issue(op.key());
@@ -2075,7 +2263,8 @@ impl App {
         let none = BTreeSet::new();
         let details = self.issue_views.get(key).map_or(&none, |view| &view.details);
         let drafts = self.edits.get(key).map_or(&[][..], |change| &change.comments);
-        view::issue(self.details.get(key), drafts, &view::Fit { width: self.size.0, measure: &measure, folds, details })
+        let detail = self.details.get(key).map(|detail| model::shown_detail(detail, self.edits.get(key)));
+        view::issue(detail.as_ref(), drafts, &view::Fit { width: self.size.0, measure: &measure, folds, details })
     }
 
     /// Lays out the open issue again, keeping the cursor in range.
@@ -2240,9 +2429,10 @@ impl App {
         }
         let (proxy, key, ids, wrote) = (self.proxy.clone(), key.to_string(), self.board.fields.clone(), self.writes);
         spawn_local(async move {
-            let issue = api::call(&proxy, "GET", &jira::issue_path(&key, &ids), None);
+            let issue = api::call(&proxy, "GET", &jira::issue_path(&key), None);
             let ways = api::call(&proxy, "GET", &jira::transitions_path(&key), None);
-            let (issue, ways) = (issue.await, ways.await);
+            let meta = api::call(&proxy, "GET", &jira::editmeta_path(&key), None);
+            let (issue, ways, meta) = (issue.await, ways.await, meta.await);
             with_app(|app| {
                 app.loading.remove(&key);
                 // An answer from before a write is out of date: the issue is asked for again when it shows.
@@ -2254,8 +2444,15 @@ impl App {
                     return;
                 }
                 app.stale.remove(&key);
-                match issue.and_then(|text| jira::detail(&text, &ids)) {
-                    Ok((issue, mut detail)) => {
+                match issue.and_then(|text| jira::detail(&text, &ids).map(|read| (read, text))) {
+                    Ok(((issue, mut detail), text)) => {
+                        // The issue still shows if Jira won't say what can be set: nothing can, then.
+                        detail.meta = meta.map(|meta| jira::meta(&meta, &ids)).unwrap_or_default();
+                        detail.values = jira::values(&text, &detail.meta);
+                        // What Jira already has isn't yours to write.
+                        if let Some(change) = app.edits.get_mut(&key) {
+                            model::settle_detail(change, &detail);
+                        }
                         // The issue still shows if Jira won't say where it can move.
                         detail.transitions = ways.map(|text| jira::transitions(&text)).unwrap_or_default();
                         for way in &detail.transitions {
@@ -2519,6 +2716,8 @@ impl App {
                         }),
                         issue,
                         change: self.edits.get(key),
+                        detail,
+                        ids: &self.board.fields,
                         authors: &authors,
                         comments: authors.len(),
                         rows: &self.issue_anim.rows,
@@ -2573,7 +2772,9 @@ async fn execute(proxy: &str, op: &Op) -> Result<Option<(String, String)>, Strin
             let made = api::call(proxy, "POST", jira::CREATE, Some(&jira::create_body(new, assignee, fields))).await?;
             jira::created(&made).map(Some)
         }
-        Op::Fields { key, fields } => call("PUT", jira::edit_path(key), jira::fields_body(fields)).await,
+        Op::Fields { key, fields } => call("PUT", jira::edit_path(key), jira::fields_body(fields)?).await,
+        Op::EditComment { key, id, body } => call("PUT", jira::comment_edit_path(key, id), jira::comment_edit_body(body)?).await,
+        Op::DeleteComment { key, id } => api::call(proxy, "DELETE", &jira::comment_edit_path(key, id), None).await.map(|_| None),
         Op::Assign { key, to } => call("PUT", jira::assign_path(key), jira::assign_body(to)).await,
         Op::Comment { key, body } => call("POST", jira::comment_path(key), jira::comment_body(body)).await,
         Op::Sprint { key, to } => call("POST", jira::sprint_path(to), jira::sprint_body(key)).await,

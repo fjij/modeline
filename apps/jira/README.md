@@ -71,13 +71,22 @@ edits, and the last one to save wins. Use one tab.
 - Enter opens an issue. `>` and `<` move it to the next and previous status, `:status` to any, `ga` assigns, `gs`
   moves it to a sprint, `i` or `o` comments, and `:priority`, `:labels`, `:components` and `:versions` set the rest.
   `u` undoes.
+- In an open issue, `i` (or Enter) edits what the cursor's row holds: the summary on the title, a detail on
+  its row, the description, or a comment of yours, which `dd` deletes. Anywhere else `i` writes a comment.
+  The details are the fields Jira says can be set on the issue, its own custom fields too, each under its
+  name. `:set <field> <value>` sets any of them by name, like `:set due-date 2026-12-01` or
+  `:set story-point-estimate 5`; `none` clears one. It takes text, numbers, days (`2026-12-01`), times
+  (`2026-12-01 09:30`, in your time zone), one or several of the values Jira allows, people, words, and a
+  parent's key. Cascading selects, teams, links between issues, attachments and time tracking can't be set.
+- Text is written as markdown and goes to Jira in its own format: bold, italic, strikethrough, code, links,
+  headings, lists, tasks, code blocks, quotes, lines across and tables. What markdown can't say, like a
+  mention, a status, a panel or an attachment, shows in text you edit as a link like `[@Ana](adf:0)`: leave
+  the link in and the thing stays as it was, wherever you move it. Text that drops one isn't kept.
 - Drag a card to another column, or a row onto another group, to move it there: to that status, sprint or
   assignee. A selection of rows drags together.
 - `o`, `:new <summary>`, the `+` in a board column's heading, or "New issue…" on a right-click makes an issue
   in the cursor's group: in that status, sprint, or for that person. It is an edit like the others: it shows
-  marked `new`, opens, takes the same changes and drags, and `dd` removes it. `:summary`, `:type` and
-  `:describe` change what only a new issue can still change. The description is plain text: paragraphs and
-  line breaks are kept, and nothing else is formatted.
+  marked `new`, opens, takes the same changes and drags, and `dd` removes it.   `:type` change what only a new issue can still change.
   - Its project is that of the issue under the cursor, or of the view's other issues, or `project = KEY` in
     the view's JQL, or the config's `project KEY`. Its type is the config's `issue-type` (Task to start with).
   - It also gets what the view's JQL plainly asks for, so that it shows in its tab once written:

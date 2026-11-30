@@ -27,6 +27,9 @@ const description = doc(
     { type: 'tableRow', content: [{ type: 'tableCell', content: [p(t('1 GB'))] }, { type: 'tableCell', content: [p(t('ok'))] }] }] },
   { type: 'expand', attrs: { title: 'Logs' }, content: [p(t('timeout after 30s'))] },
   { type: 'panel', attrs: { panelType: 'info' }, content: [p(t('Owned by '), { type: 'mention', attrs: { id: 'u-ana', text: '@Ana Diaz' } })] },
+  // What markdown can't say, among text that can be edited: a mention, a status, and an attachment.
+  p(t('Ask '), { type: 'mention', attrs: { id: 'u-bo', text: '@Bo Chen' } }, t(' while it is '), { type: 'status', attrs: { text: 'AT RISK', color: 'red', localId: 's-1' } }, t('.')),
+  { type: 'mediaSingle', attrs: { layout: 'center' }, content: [{ type: 'media', attrs: { id: 'm-1', type: 'file', collection: 'jira-10002-field-description' } }] },
 );
 let n = 0;
 const issue = (summary, st, who, extra = {}) => { n += 1; return { key: `DEMO-${n}`, id: String(10000 + n), fields: {
@@ -34,12 +37,36 @@ const issue = (summary, st, who, extra = {}) => { n += 1; return { key: `DEMO-${
   issuetype: { name: extra.type || 'Task' }, priority: { name: extra.priority || 'Medium' }, labels: extra.labels || [], components: (extra.components || []).map((name) => ({ name })),
   fixVersions: (extra.versions || []).map((name) => ({ name })), parent: extra.parent ? { key: extra.parent, fields: { summary: 'Reliable uploads' } } : undefined,
   [SPRINT]: extra.sprints ? inSprints(...extra.sprints) : null, [POINTS]: extra.points ?? null,
+  duedate: null, [TEAM]: n === 2 ? teams[0] : null, [REVIEWERS]: null, [NOTES]: null, [TAGS]: null, [LOCKED]: 'as made', [START]: null,
   created: ago(60 * 24 * (20 - n)), updated: ago(30 * n * n), description: extra.description === undefined ? description : extra.description,
   comment: { comments: extra.comments || [] } } }; };
-const comment = (who, text, m) => ({ author: people[who], created: ago(m), body: doc(p(t(text))) });
+let comments = 0;
+const comment = (who, text, m) => ({ id: String(20000 + (comments += 1)), author: people[who], created: ago(m), body: doc(p(t(text))) });
+// The fields the app doesn't know by name, of one kind each, and what the edit screen allows for them.
+const TEAM = 'customfield_10030', REVIEWERS = 'customfield_10031', NOTES = 'customfield_10033', TAGS = 'customfield_10034', LOCKED = 'customfield_10035', START = 'customfield_10036';
+const teams = [{ id: '501', value: 'Platform' }, { id: '502', value: 'Ingest' }, { id: '503', value: 'Tooling' }];
+const custom = (type) => `com.atlassian.jira.plugin.system.customfieldtypes:${type}`;
+const field = (name, schema, more = {}) => ({ required: false, name, key: name, operations: ['set'], schema, ...more });
+const editable = {
+  summary: field('Summary', { type: 'string', system: 'summary' }),
+  description: field('Description', { type: 'string', system: 'description' }),
+  issuetype: field('Issue Type', { type: 'issuetype', system: 'issuetype' }, { allowedValues: [{ id: '1', name: 'Task' }, { id: '2', name: 'Bug' }, { id: '3', name: 'Story' }] }),
+  reporter: field('Reporter', { type: 'user', system: 'reporter' }),
+  parent: field('Parent', { type: 'issuelink', system: 'parent' }),
+  duedate: field('Due date', { type: 'date', system: 'duedate' }),
+  labels: field('Labels', { type: 'array', items: 'string', system: 'labels' }, { operations: ['add', 'set', 'remove'] }),
+  [POINTS]: field('Story point estimate', { type: 'number', custom: 'com.pyxis.greenhopper.jira:jsw-story-points', customId: 10016 }),
+  [TEAM]: field('Team', { type: 'option', custom: custom('select'), customId: 10030 }, { allowedValues: teams }),
+  [REVIEWERS]: field('Reviewers', { type: 'array', items: 'user', custom: custom('multiuserpicker'), customId: 10031 }),
+  [NOTES]: field('Release notes', { type: 'string', custom: custom('textarea'), customId: 10033 }),
+  [TAGS]: field('Tags', { type: 'array', items: 'string', custom: custom('labels'), customId: 10034 }),
+  [LOCKED]: field('Locked', { type: 'string', custom: custom('textfield'), customId: 10035 }),
+  [START]: field('Start', { type: 'datetime', custom: custom('datetime'), customId: 10036 }),
+  attachment: field('Attachment', { type: 'array', items: 'attachment', system: 'attachment' }),
+};
 const issues = [
   issue('Reliable uploads', 'In Progress', 'ana', { type: 'Epic', priority: 'High' }),
-  issue('Uploads over 2 GB time out', 'To Do', 'me', { type: 'Bug', priority: 'High', labels: ['infra', 'uploader'], components: ['Uploader'], versions: ['1.2'], parent: 'DEMO-1', sprints: [3, 4], points: 5, comments: [comment('bo', 'I can reproduce this on staging.', 300), comment('ana', 'Raising the limit is the quick fix.', 120)] }),
+  issue('Uploads over 2 GB time out', 'To Do', 'me', { type: 'Bug', priority: 'High', labels: ['infra', 'uploader'], components: ['Uploader'], versions: ['1.2'], parent: 'DEMO-1', sprints: [3, 4], points: 5, comments: [comment('bo', 'I can reproduce this on staging.', 300), comment('ana', 'Raising the limit is the quick fix.', 120), comment('me', 'I will take this one.', 60)] }),
   issue('Add a retry with backoff to the uploader', 'In Progress', 'me', { labels: ['uploader'], parent: 'DEMO-1', sprints: [4], points: 3 }),
   issue('Write the runbook for stuck uploads', 'In Review', 'me', { reporter: 'me', labels: ['docs'], description: null, sprints: [4] }),
   issue('Partition the events table by day', 'To Do', 'bo', { reporter: 'me', priority: 'Low', components: ['Warehouse'], sprints: [5], labels: ['triage'] }),
@@ -55,7 +82,7 @@ const types = ['Task', 'Bug', 'Story', 'Incident'];
 const projects = ['DEMO', 'EMPTY'];
 const open = (i) => (i.fields[SPRINT] || []).find((s) => s.state !== 'closed');
 const writes = [];
-const shape = (i, fields) => ({ key: i.key, id: i.id, self: `${site}/rest/api/3/issue/${i.id}`, fields: fields ? Object.fromEntries(fields.filter((f) => f in i.fields).map((f) => [f, i.fields[f]])) : i.fields });
+const shape = (i, fields) => ({ key: i.key, id: i.id, self: `${site}/rest/api/3/issue/${i.id}`, fields: fields && !fields.includes('*all') ? Object.fromEntries(fields.filter((f) => f in i.fields).map((f) => [f, i.fields[f]])) : i.fields });
 // A crude JQL: enough to tell the views apart.
 const search = (jql) => issues.filter((i) => {
   if (/syntax error/.test(jql)) throw new Error('bad jql');
@@ -129,7 +156,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (path === '/rest/api/3/user/assignable/search') { const q = (url.searchParams.get('query') || '').toLowerCase();
     return json([...Object.values(people), user('u-dee', 'Dee Okoro')].filter((u) => u.displayName.toLowerCase().includes(q))); }
-  const m = path.match(/^\/rest\/api\/3\/issue\/([A-Z]+-\d+)(\/\w+)?$/);
+  const m = path.match(/^\/rest\/api\/3\/issue\/([A-Z]+-\d+)(\/\w+)?(?:\/(\w+))?$/);
   const found = m && issues.find((i) => i.key === m[1]);
   if (!m || !found) return json({ errorMessages: ['Issue does not exist or you do not have permission to see it.'] }, 404);
   const f = found.fields;
@@ -141,6 +168,17 @@ const server = http.createServer(async (req, res) => {
     const set = body.fields || {};
     if (set.priority && !['Highest', 'High', 'Medium', 'Low', 'Lowest'].includes(set.priority.name)) return json({ errorMessages: [], errors: { priority: 'The priority selected is invalid.' } }, 400);
     if (set.components?.some((c) => !['Uploader', 'Warehouse', 'Platform'].includes(c.name))) return json({ errorMessages: [], errors: { components: 'Component name is not valid.' } }, 400);
+    if (LOCKED in set) return json({ errorMessages: [], errors: { [LOCKED]: 'Locked can only be set by an admin.' } }, 400);
+    if (set.duedate && !/^\d{4}-\d\d-\d\d$/.test(set.duedate)) return json({ errorMessages: [], errors: { duedate: 'Enter the date as yyyy-MM-dd.' } }, 400);
+    if (set.description && set.description.type !== 'doc') return json({ errorMessages: [], errors: { description: 'Operation value must be an Atlassian Document.' } }, 400);
+    // What's given by an id comes back whole, as Jira returns it.
+    const everyone = [...Object.values(people), user('u-dee', 'Dee Okoro')];
+    const who = (given) => given && everyone.find((u) => u.accountId === given.accountId);
+    if ('reporter' in set) set.reporter = who(set.reporter);
+    if (REVIEWERS in set) set[REVIEWERS] = set[REVIEWERS] && set[REVIEWERS].map(who);
+    if (TEAM in set) set[TEAM] = set[TEAM] && teams.find((team) => team.id === set[TEAM].id);
+    if ('issuetype' in set) set.issuetype = editable.issuetype.allowedValues.find((type) => type.id === set.issuetype.id);
+    if (set.parent) set.parent = { key: set.parent.key, fields: { summary: issues.find((i) => i.key === set.parent.key)?.fields.summary } };
     Object.assign(f, set);
     // Lists change by operations: names are added and removed, and the rest stay.
     const named = (field) => (field === 'labels' ? (v) => v : (v) => v.name);
@@ -157,7 +195,13 @@ const server = http.createServer(async (req, res) => {
   if (m[2] === '/transitions' && req.method === 'POST') { const k = (Number(body.transition.id) - 11) / 10; if (!ways[k]) return json({ errorMessages: ['Transition id is not valid for this issue.'] }, 400);
     f.status = status(ways[k]); touch(); return json(undefined, 204); }
   if (m[2] === '/assignee' && req.method === 'PUT') { f.assignee = body.accountId ? [...Object.values(people), user('u-dee', 'Dee Okoro')].find((u) => u.accountId === body.accountId) : null; touch(); return json(undefined, 204); }
-  if (m[2] === '/comment' && req.method === 'POST') { const c = { author: people.me, created: ago(0), body: body.body }; f.comment.comments.push(c); touch(); return json(c, 201); }
+  if (m[2] === '/editmeta' && req.method === 'GET') return json({ fields: editable });
+  if (m[2] === '/comment' && !m[3] && req.method === 'POST') { const c = { id: String(20000 + (comments += 1)), author: people.me, created: ago(0), body: body.body }; f.comment.comments.push(c); touch(); return json(c, 201); }
+  // A comment is changed or deleted by the one who wrote it.
+  const said = m[2] === '/comment' && f.comment.comments.find((c) => c.id === m[3]);
+  if (said && said.author !== people.me) return json({ errorMessages: ['You do not have permission to change this comment.'] }, 400);
+  if (said && req.method === 'PUT') { said.body = body.body; touch(); return json(said); }
+  if (said && req.method === 'DELETE') { f.comment.comments = f.comment.comments.filter((c) => c !== said); touch(); return json(undefined, 204); }
   return json({ errorMessages: ['Not found'] }, 404);
 });
 const seen = [];

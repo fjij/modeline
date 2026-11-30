@@ -9,7 +9,7 @@ pub use vimui::draw::*;
 use vimui::markdown::Line;
 pub use vimui::plan::OpState;
 
-use crate::model::{self, Category, Change, Edits, Issue, Person};
+use crate::model::{self, Category, Change, Detail, Edits, FieldIds, Issue, Person};
 use crate::view::{self, Column, Field, Heading, IssueRow, ListRow, Rows, CARD_H, COLUMN_HEAD, COMMENT_X, LINE_H, TEXT_X};
 
 pub type Images = HashMap<String, HtmlImageElement>;
@@ -355,6 +355,9 @@ pub struct IssueScene<'a> {
     /// The issue as it will be once your edits are written, and those edits.
     pub issue: &'a Issue,
     pub change: Option<&'a Change>,
+    /// What Jira has of the issue beyond its row, once it's loaded, and the site's own field ids.
+    pub detail: Option<&'a Detail>,
+    pub ids: &'a FieldIds,
     pub authors: &'a [(Person, String)],
     pub comments: usize,
     pub rows: &'a Rows<IssueRow>,
@@ -399,9 +402,18 @@ pub fn draw_issue(ctx: &Ctx, f: &Frame, s: &IssueScene, now: f64) {
         match s.rows.rows[i] {
             IssueRow::Title => draw_title(ctx, f, s, top),
             IssueRow::Field(field) => draw_field(ctx, f, s, field, mid),
+            IssueRow::Extra(n) => {
+                let Some(meta) = s.detail.and_then(|detail| detail.extras().get(n).copied()) else { continue };
+                let staged = s.change.and_then(|change| change.fields.get(&meta.id));
+                let value = staged.map_or(s.detail.map(|detail| detail.has(&meta.id)).unwrap_or_default(), |set| set.to.shown());
+                draw_detail(ctx, f, &meta.name, &value, staged.is_some(), VALUE_X, mid);
+            }
             row @ (IssueRow::Description | IssueRow::Comments) => {
                 let label = if row == IssueRow::Description { "Description".to_string() } else { format!("Comments · {}", s.comments) };
                 let y = top + h - 16.0;
+                if row == IssueRow::Description && s.change.is_some_and(|change| change.description.is_some()) {
+                    fill(ctx, 6.0, y - 9.0, 3.0, 18.0, t.wait);
+                }
                 set_font(ctx, UI_BOLD);
                 draw_arrow(ctx, f, s.folds.contains(&row), s.hover_arrow == Some(i), PAD, y);
                 set_font(ctx, HEADING);
@@ -420,6 +432,11 @@ pub fn draw_issue(ctx: &Ctx, f: &Frame, s: &IssueScene, now: f64) {
             IssueRow::Author(c) => {
                 let Some((author, at)) = s.authors.get(c) else { continue };
                 let y = top + h - 13.0;
+                // A comment you've changed or are deleting is marked as waiting to be written.
+                let id = s.detail.and_then(|detail| detail.comments.get(c)).map(|comment| &comment.id);
+                if s.change.zip(id).is_some_and(|(change, id)| change.edited.contains_key(id) || change.deleted.contains(id)) {
+                    fill(ctx, 6.0, y - 9.0, 3.0, 18.0, t.wait);
+                }
                 draw_avatar(ctx, f, s.images.get(&author.avatar), TEXT_X, y, AVATAR);
                 set_font(ctx, UI_BOLD);
                 found(ctx, f, &author.name, COMMENT_X, y, t.text, false);
@@ -472,6 +489,9 @@ fn draw_title(ctx: &Ctx, f: &Frame, s: &IssueScene, top: f64) {
     ctx.set_fill_style_str(t.on_fill);
     text(ctx, &issue.status, pill.0 + 10.0, top + 27.0);
     set_font(ctx, TITLE);
+    if s.change.is_some_and(|change| change.summary.is_some()) {
+        fill(ctx, 6.0, top + 16.0, 3.0, 22.0, t.wait);
+    }
     draw_in(ctx, f, &issue.summary, TEXT_X, top + 27.0, pill.0 - TEXT_X - 16.0, false, &|title, x| {
         mark_matches(ctx, f, title, x, top + 12.0, 28.0);
         ctx.set_fill_style_str(t.text);
@@ -489,26 +509,23 @@ pub fn subtitle(issue: &Issue) -> String {
 /// A details row: the field's name, and what the issue has for it. One you've changed is amber.
 fn draw_field(ctx: &Ctx, f: &Frame, s: &IssueScene, field: Field, mid: f64) {
     let t = f.theme;
-    let changed = s.change.is_some_and(|change| match field {
-        Field::Status => change.status.is_some(),
-        Field::Assignee => change.assignee.is_some(),
-        Field::Priority => change.priority.is_some(),
-        Field::Sprint => change.sprint.is_some(),
-        Field::Labels => !change.labels.is_empty(),
-        Field::Components => !change.components.is_empty(),
-        Field::Versions => !change.versions.is_empty(),
-        _ => false,
-    });
-    if changed {
-        fill(ctx, 6.0, mid - 9.0, 3.0, 18.0, t.wait);
-    }
-    set_font(ctx, UI);
-    found(ctx, f, field.label(), TEXT_X, mid, t.muted, false);
-    let value = field_text(field, s.issue);
-    let color = if changed { t.wait } else if value == "None" { t.muted } else { t.text };
+    // A row set the general way shows what it's set to.
+    let staged = s.change.zip(view::field_id(field, s.ids, s.detail)).and_then(|(change, id)| change.fields.get(&id));
+    let changed = staged.is_some()
+        || s.change.is_some_and(|change| match field {
+            Field::Status => change.status.is_some(),
+            Field::Assignee => change.assignee.is_some(),
+            Field::Priority => change.priority.is_some(),
+            Field::Sprint => change.sprint.is_some(),
+            Field::Labels => !change.labels.is_empty(),
+            Field::Components => !change.components.is_empty(),
+            Field::Versions => !change.versions.is_empty(),
+            _ => false,
+        });
+    let value = staged.map_or(field_text(field, s.issue), |set| Some(set.to.shown()).filter(|value| !value.is_empty()).unwrap_or("None".into()));
     let person = match field {
         Field::Assignee => Some(&s.issue.assignee),
-        Field::Reporter => Some(&s.issue.reporter),
+        Field::Reporter if staged.is_none() => Some(&s.issue.reporter),
         _ => None,
     };
     let x = match person.filter(|person| !person.is_nobody()) {
@@ -521,9 +538,20 @@ fn draw_field(ctx: &Ctx, f: &Frame, s: &IssueScene, field: Field, mid: f64) {
     if field == Field::Status {
         rounded(ctx, (x, mid - 4.0, 8.0, 8.0), 4.0, Some(category_color(t, s.issue.category)), None);
     }
+    draw_detail(ctx, f, field.label(), &value, changed, if field == Field::Status { x + 14.0 } else { x }, mid);
+}
+
+/// A details row: the field's name, then what it holds from `x`, in amber with a mark when it's changed.
+fn draw_detail(ctx: &Ctx, f: &Frame, label: &str, value: &str, changed: bool, x: f64, mid: f64) {
+    let t = f.theme;
+    if changed {
+        fill(ctx, 6.0, mid - 9.0, 3.0, 18.0, t.wait);
+    }
     set_font(ctx, UI);
-    let x = if field == Field::Status { x + 14.0 } else { x };
-    found_in(ctx, f, &value, x, mid, f.size.0 - x - PAD, color, false);
+    found_in(ctx, f, label, TEXT_X, mid, VALUE_X - TEXT_X - 8.0, t.muted, false);
+    let value = if value.is_empty() { "None" } else { value };
+    let color = if changed { t.wait } else if value == "None" { t.muted } else { t.text };
+    found_in(ctx, f, value, x, mid, f.size.0 - x - PAD, color, false);
 }
 
 /// A list loading for the first time: bars where its rows will be.

@@ -3,7 +3,7 @@
 use serde_json::{json, Value};
 
 use crate::adf;
-use crate::model::{Category, Comment, Detail, FieldIds, Fields, Issue, ListEdit, NewIssue, Person, Sprint, Transition};
+use crate::model::{Category, Comment, Detail, FieldIds, Fields, Issue, Kind, ListEdit, Meta, Named, NewIssue, Person, Rich, Set, Sprint, Transition, Value as Held};
 
 /// The fields a row or card shows, besides the site's own for sprints and story points. An open issue also
 /// asks for `description` and `comment`.
@@ -52,8 +52,98 @@ pub fn found(text: &str, ids: &FieldIds) -> Result<(Vec<Issue>, Option<String>),
     Ok((issues.iter().filter_map(|value| issue(value, ids)).collect(), next.map(str::to_string)))
 }
 
-pub fn issue_path(key: &str, ids: &FieldIds) -> String {
-    format!("/rest/api/3/issue/{key}?fields={},description,comment", fields(ids).join(","))
+/// An open issue, with every field: which ones can be set isn't known until Jira says.
+pub fn issue_path(key: &str) -> String {
+    format!("/rest/api/3/issue/{key}?fields=*all")
+}
+
+/// The fields of an issue that can be set, and how.
+pub fn editmeta_path(key: &str) -> String {
+    format!("/rest/api/3/issue/{key}/editmeta")
+}
+
+/// A comment of an issue, to change or delete.
+pub fn comment_edit_path(key: &str, id: &str) -> String {
+    format!("/rest/api/3/issue/{key}/comment/{id}")
+}
+
+/// The fields with commands of their own, which the general way of setting a field leaves alone, and the
+/// ones that aren't set by giving a value.
+const OWN: &[&str] = &["summary", "description", "status", "assignee", "priority", "labels", "components", "fixVersions", "comment", "issuelinks", "attachment", "timetracking", "worklog"];
+/// The usual details' rows that are set the general way: the rest of the fields get rows of their own.
+const ROWS: &[&str] = &["reporter", "parent"];
+
+/// The fields Jira lets be set on an issue, from its edit metadata, by name. Only the kinds the app can
+/// write are here.
+pub fn meta(text_: &str, ids: &FieldIds) -> Vec<Meta> {
+    let value: Value = serde_json::from_str(text_).unwrap_or_default();
+    let field = |(id, field): (&String, &Value)| {
+        let schema = &field["schema"];
+        let (kind, items, custom) = (text(&schema["type"]), text(&schema["items"]), text(&schema["custom"]));
+        let kind = match (kind.as_str(), items.as_str()) {
+            ("string", _) if custom.ends_with(":textarea") || id == "environment" => Kind::Rich,
+            ("string", _) => Kind::Text,
+            ("number", _) => Kind::Number,
+            ("date", _) => Kind::Date,
+            ("datetime", _) => Kind::DateTime,
+            ("option" | "issuetype" | "version" | "component", _) => Kind::Choice,
+            ("array", "option" | "version" | "component") => Kind::Choices,
+            ("user", _) => Kind::User,
+            ("array", "user") => Kind::Users,
+            ("array", "string") => Kind::Words,
+            ("issuelink", _) if id == "parent" => Kind::Issue,
+            _ => return None,
+        };
+        let sets = field["operations"].as_array().into_iter().flatten().any(|op| op == "set");
+        let own = OWN.contains(&id.as_str()) || *id == ids.sprint;
+        let named = |value: &Value| Named { id: text(&value["id"]), name: [&value["value"], &value["name"]].into_iter().find_map(|name| name.as_str()).unwrap_or_default().to_string() };
+        let allowed = field["allowedValues"].as_array().into_iter().flatten().map(named).collect();
+        let extra = !ROWS.contains(&id.as_str()) && !ids.points.contains(id);
+        (sets && !own).then(|| Meta { id: id.clone(), name: text(&field["name"]), kind, allowed, extra })
+    };
+    let mut found: Vec<Meta> = value["fields"].as_object().into_iter().flatten().filter_map(field).collect();
+    found.sort_by_key(|meta| meta.name.to_lowercase());
+    found
+}
+
+/// What each of `meta`'s fields holds, in an issue as a get returns it.
+pub fn values(text_: &str, meta: &[Meta]) -> std::collections::BTreeMap<String, Held> {
+    let value: Value = serde_json::from_str(text_).unwrap_or_default();
+    let named = |value: &Value| Named {
+        id: [&value["accountId"], &value["id"], &value["key"]].into_iter().find_map(|id| id.as_str()).unwrap_or_default().to_string(),
+        name: [&value["displayName"], &value["value"], &value["name"], &value["key"]].into_iter().find_map(|name| name.as_str()).unwrap_or_default().to_string(),
+    };
+    let held = |meta: &Meta| {
+        let has = &value["fields"][&meta.id];
+        let held = match meta.kind {
+            _ if has.is_null() => Held::None,
+            Kind::Text | Kind::Date | Kind::DateTime => Held::Text(text(has)),
+            Kind::Rich => Held::Rich(Rich::of(has)),
+            Kind::Number => has.as_f64().map_or(Held::None, Held::Number),
+            Kind::Choice | Kind::User => Held::One(named(has)),
+            Kind::Choices | Kind::Users => Held::Many(has.as_array().into_iter().flatten().map(named).collect()),
+            Kind::Words => Held::Words(has.as_array().into_iter().flatten().map(text).collect()),
+            Kind::Issue => Held::Text(text(&has["key"])),
+        };
+        (meta.id.clone(), held)
+    };
+    meta.iter().map(held).collect()
+}
+
+/// A field's new value as Jira takes it.
+fn wire(set: &Set) -> Result<Value, String> {
+    let id = |named: &Named| if matches!(set.kind, Kind::User | Kind::Users) { json!({ "accountId": named.id }) } else { json!({ "id": named.id }) };
+    Ok(match &set.to {
+        Held::None => Value::Null,
+        Held::Text(key) if set.kind == Kind::Issue => json!({ "key": key }),
+        Held::Text(text) => json!(text),
+        Held::Number(number) => json!(number),
+        Held::One(named) => id(named),
+        Held::Many(many) => json!(many.iter().map(id).collect::<Vec<_>>()),
+        Held::Words(words) => json!(words),
+        Held::Rich(rich) if rich.markdown.trim().is_empty() => Value::Null,
+        Held::Rich(rich) => rich.doc()?,
+    })
 }
 
 /// The statuses a project's workflows have, for each of its issue types.
@@ -235,9 +325,9 @@ pub fn detail(text_: &str, ids: &FieldIds) -> Result<(Issue, Detail), String> {
     let value: Value = serde_json::from_str(text_).map_err(|e| format!("bad issue: {e}"))?;
     let row = issue(&value, ids).ok_or("an issue with no key")?;
     let fields = &value["fields"];
-    let comment = |c: &Value| Comment { author: person(&c["author"]), at: text(&c["created"]), body: adf::to_markdown(&c["body"]) };
+    let comment = |c: &Value| Comment { id: text(&c["id"]), author: person(&c["author"]), at: text(&c["created"]), body: adf::to_markdown(&c["body"]), doc: c["body"].clone() };
     let comments = fields["comment"]["comments"].as_array().into_iter().flatten().map(comment).collect();
-    Ok((row, Detail { description: adf::to_markdown(&fields["description"]), comments, transitions: Vec::new() }))
+    Ok((row, Detail { description: adf::to_markdown(&fields["description"]), doc: fields["description"].clone(), comments, ..Detail::default() }))
 }
 
 /// The statuses an issue can move to.
@@ -270,16 +360,25 @@ pub fn error(text_: &str) -> Option<String> {
     Some(messages.chain(fields).collect::<Vec<_>>().join("; ")).filter(|line| !line.is_empty())
 }
 
-/// The edit that sets a priority, and adds to and takes from the lists of names. Lists go as operations,
-/// not as whole lists, so names added in Jira meanwhile are left alone.
-pub fn fields_body(fields: &Fields) -> String {
+/// The edit that sets fields, and adds to and takes from the lists of names. Lists go as operations, not
+/// as whole lists, so names added in Jira meanwhile are left alone. Says why if text can't be written.
+pub fn fields_body(fields: &Fields) -> Result<String, String> {
     let ops = |edit: &ListEdit, value: &dyn Fn(&String) -> Value| -> Vec<Value> {
         edit.add.iter().map(|name| json!({ "add": value(name) })).chain(edit.remove.iter().map(|name| json!({ "remove": value(name) }))).collect()
     };
     let (plain, named) = (|name: &String| json!(name), |name: &String| json!({ "name": name }));
     let lists = [("labels", ops(&fields.labels, &plain)), ("components", ops(&fields.components, &named)), ("fixVersions", ops(&fields.versions, &named))];
     let update: serde_json::Map<String, Value> = lists.into_iter().filter(|(_, ops)| !ops.is_empty()).map(|(field, ops)| (field.to_string(), json!(ops))).collect();
-    let set: serde_json::Map<String, Value> = fields.priority.iter().map(|priority| ("priority".to_string(), json!({ "name": priority }))).collect();
+    let mut set: serde_json::Map<String, Value> = fields.priority.iter().map(|priority| ("priority".to_string(), json!({ "name": priority }))).collect();
+    if let Some(summary) = &fields.summary {
+        set.insert("summary".into(), json!(summary));
+    }
+    if let Some(description) = &fields.description {
+        set.insert("description".into(), if description.markdown.trim().is_empty() { Value::Null } else { description.doc()? });
+    }
+    for (id, field) in &fields.set {
+        set.insert(id.clone(), wire(field)?);
+    }
     let mut body = serde_json::Map::new();
     if !set.is_empty() {
         body.insert("fields".into(), json!(set));
@@ -287,7 +386,12 @@ pub fn fields_body(fields: &Fields) -> String {
     if !update.is_empty() {
         body.insert("update".into(), json!(update));
     }
-    json!(body).to_string()
+    Ok(json!(body).to_string())
+}
+
+/// A comment's new text.
+pub fn comment_edit_body(body: &Rich) -> Result<String, String> {
+    Ok(json!({ "body": body.doc()? }).to_string())
 }
 
 /// Nobody unassigns.
@@ -379,8 +483,8 @@ mod tests {
     fn writes_say_only_what_changed() {
         let labels = ListEdit { add: vec!["urgent".into()], remove: vec!["infra".into()] };
         let fields = Fields { priority: Some("High".into()), labels, components: ListEdit { add: vec!["Uploader".into()], remove: vec![] }, ..Fields::default() };
-        assert_eq!(fields_body(&fields), r#"{"fields":{"priority":{"name":"High"}},"update":{"components":[{"add":{"name":"Uploader"}}],"labels":[{"add":"urgent"},{"remove":"infra"}]}}"#);
-        assert_eq!(fields_body(&Fields { versions: ListEdit { add: vec![], remove: vec!["1.2".into()] }, ..Fields::default() }), r#"{"update":{"fixVersions":[{"remove":{"name":"1.2"}}]}}"#);
+        assert_eq!(fields_body(&fields).unwrap(), r#"{"fields":{"priority":{"name":"High"}},"update":{"components":[{"add":{"name":"Uploader"}}],"labels":[{"add":"urgent"},{"remove":"infra"}]}}"#);
+        assert_eq!(fields_body(&Fields { versions: ListEdit { add: vec![], remove: vec!["1.2".into()] }, ..Fields::default() }).unwrap(), r#"{"update":{"fixVersions":[{"remove":{"name":"1.2"}}]}}"#);
         assert_eq!(assign_body(&Person::default()), r#"{"accountId":null}"#);
         assert_eq!(assign_body(&Person { id: "a1".into(), ..Person::default() }), r#"{"accountId":"a1"}"#);
         assert_eq!(transition_body("31"), r#"{"transition":{"id":"31"}}"#);
@@ -408,5 +512,55 @@ mod tests {
     fn errors_read_as_a_line() {
         assert_eq!(error(r#"{"errorMessages":["Issue does not exist"],"errors":{"priority":"Not valid"}}"#).as_deref(), Some("Issue does not exist; priority: Not valid"));
         assert_eq!(error("<html>"), None);
+    }
+
+    #[test]
+    fn edit_metadata_says_which_fields_can_be_set_and_how() {
+        let text = r#"{"fields":{
+            "summary":{"name":"Summary","operations":["set"],"schema":{"type":"string","system":"summary"}},
+            "duedate":{"name":"Due date","operations":["set"],"schema":{"type":"date","system":"duedate"}},
+            "reporter":{"name":"Reporter","operations":["set"],"schema":{"type":"user","system":"reporter"}},
+            "customfield_10016":{"name":"Story point estimate","operations":["set"],"schema":{"type":"number","custom":"x:jsw-story-points"}},
+            "customfield_10030":{"name":"Team","operations":["set"],"schema":{"type":"option","custom":"x:select"},"allowedValues":[{"id":"501","value":"Platform"}]},
+            "customfield_10033":{"name":"Release notes","operations":["set"],"schema":{"type":"string","custom":"x:textarea"}},
+            "customfield_10040":{"name":"Rank","operations":[],"schema":{"type":"any","custom":"x:rank"}},
+            "customfield_10041":{"name":"Seen","operations":[],"schema":{"type":"date","custom":"x:date"}},
+            "attachment":{"name":"Attachment","operations":["set"],"schema":{"type":"array","items":"attachment"}}}}"#;
+        let ids = FieldIds { sprint: "customfield_10020".into(), points: vec!["customfield_10016".into()] };
+        let found = meta(text, &ids);
+        let shape: Vec<(&str, Kind, bool)> = found.iter().map(|meta| (meta.name.as_str(), meta.kind, meta.extra)).collect();
+        assert_eq!(shape, [("Due date", Kind::Date, true), ("Release notes", Kind::Rich, true), ("Reporter", Kind::User, false), ("Story point estimate", Kind::Number, false), ("Team", Kind::Choice, true)]);
+        assert_eq!(found[4].allowed, [Named { id: "501".into(), name: "Platform".into() }]);
+        let issue = r#"{"fields":{"duedate":"2026-12-01","reporter":{"accountId":"a1","displayName":"Ana Diaz"},"customfield_10016":5.0,"customfield_10030":{"id":"501","value":"Platform"},"customfield_10033":null}}"#;
+        let held = values(issue, &found);
+        assert_eq!([held["duedate"].shown(), held["reporter"].shown(), held["customfield_10016"].shown(), held["customfield_10030"].shown(), held["customfield_10033"].shown()], ["2026-12-01", "Ana Diaz", "5", "Platform", ""]);
+    }
+
+    #[test]
+    fn fields_go_to_jira_each_in_its_own_shape() {
+        let set = |kind: Kind, to: Held| Set { name: String::new(), kind, to, was: String::new() };
+        let named = |id: &str| Named { id: id.into(), name: String::new() };
+        let rich = Rich { markdown: "**Now**".into(), kept: Vec::new() };
+        let fields = Fields {
+            summary: Some("New".into()),
+            description: Some(rich.clone()),
+            set: vec![
+                ("duedate".into(), set(Kind::Date, Held::Text("2026-12-01".into()))),
+                ("points".into(), set(Kind::Number, Held::Number(8.0))),
+                ("team".into(), set(Kind::Choice, Held::One(named("502")))),
+                ("reporter".into(), set(Kind::User, Held::One(named("a1")))),
+                ("reviewers".into(), set(Kind::Users, Held::Many(vec![named("a1"), named("b2")]))),
+                ("tags".into(), set(Kind::Words, Held::Words(vec!["alpha".into()]))),
+                ("parent".into(), set(Kind::Issue, Held::Text("DEMO-1".into()))),
+                ("cleared".into(), set(Kind::Choice, Held::None)),
+            ],
+            ..Fields::default()
+        };
+        let body: Value = serde_json::from_str(&fields_body(&fields).unwrap()).unwrap();
+        let bold = json!({ "type": "doc", "version": 1, "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Now", "marks": [{ "type": "strong" }] }] }] });
+        assert_eq!(body, json!({ "fields": { "summary": "New", "description": bold, "duedate": "2026-12-01", "points": 8.0, "team": { "id": "502" }, "reporter": { "accountId": "a1" }, "reviewers": [{ "accountId": "a1" }, { "accountId": "b2" }], "tags": ["alpha"], "parent": { "key": "DEMO-1" }, "cleared": null } }));
+        assert_eq!(comment_edit_body(&rich).unwrap(), json!({ "body": bold }).to_string());
+        let lost = Rich { markdown: "nothing left".into(), kept: vec![json!({ "type": "mention", "attrs": { "id": "a1", "text": "@Ana" } })] };
+        assert!(fields_body(&Fields { description: Some(lost), ..Fields::default() }).unwrap_err().contains("would drop the mention"));
     }
 }

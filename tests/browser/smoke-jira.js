@@ -66,7 +66,8 @@ const { PORTS, serve, serveApp, browse, finish } = require('./harness.js');
     await keys('g', 'g', 'j', 'Enter'); await w(700);
     check('Enter opens the issue', (await text('bar-title')) === 'DEMO-2', await text('bar-title'));
     await cmd('priority low'); await cmd('assign bo'); await cmd('status in progress');
-    await keys('c'); await w(); await type('On it.'); await page.keyboard.press('Control+Enter'); await w();
+    // On the title the insert keys edit the summary, so the comment is asked for by name.
+    await cmd('comment'); await w(); await type('On it.'); await page.keyboard.press('Control+Enter'); await w();
     check('a comment is drafted', (await edits())['DEMO-2']?.comments?.[0] === 'On it.', await edits());
     await cmd('w'); await w();
     await keys('y'); await w(1500);
@@ -213,10 +214,87 @@ const { PORTS, serve, serveApp, browse, finish } = require('./harness.js');
     check('undo keeps what the panel saved', (await stored('jira.rc')).includes('view Extra project = DEMO'), await stored('jira.rc'));
     await keys('u'); await w(300);
     check('and one more undo takes the panel save back', !(await stored('jira.rc')).includes('view Extra'), await stored('jira.rc'));
+    // What you write goes to Jira in its own rich format, not as markdown's characters.
+    const panel = () => page.evaluate(() => document.getElementById('keymap-text').value);
+    const typed = () => page.evaluate(() => document.getElementById('cmd').value);
+    const panelSays = () => page.evaluate(() => document.getElementById('keymap-error').textContent);
+    const go = async (words) => { await keys('/'); await type(words); await keys('Enter'); await w(1500); };
+    const write = async () => { await cmd('w'); await w(); await keys('y'); await w(1500); };
+    const has = () => fake('/__issue?key=DEMO-2');
+    const staged = async () => (await edits())['DEMO-2'] || {};
+    await cmd('refresh DEMO-2'); await w(1200);
+    await cmd('comment'); await w();
+    await page.keyboard.insertText('**Bold** move\n\n- one\n- two\n\n```js\nlet x = 1;\n```\n\nSee [the docs](https://example.com/docs)'); await page.keyboard.press('Control+Enter'); await w();
+    await write();
+    const sentComment = (await has()).comment.comments.at(-1).body.content;
+    check('a comment reaches Jira as rich text', sentComment.map((node) => node.type).join() === 'paragraph,bulletList,codeBlock,paragraph' && sentComment[0].content[0].marks[0].type === 'strong' && sentComment[2].attrs.language === 'js' && sentComment[3].content[1].marks[0].attrs.href === 'https://example.com/docs', sentComment);
+
+    // A description is edited as markdown. What markdown can't say is kept behind a link, and an edit that
+    // would drop it is turned down.
+    await go('Uploads over'); await keys('i'); await w();
+    check('i on the description opens it as markdown', (await panel()).includes('[@Bo Chen](adf:') && (await panel()).includes('[attachment](adf:') && (await panel()).startsWith('## Why'), await panel());
+    await page.keyboard.press('Control+a'); await page.keyboard.insertText('All gone'); await page.keyboard.press('Control+Enter'); await w();
+    check('an edit that would drop a mention is turned down', (await panelSays()).includes('This would drop') && (await staged()).description == null, await panelSays());
+    await keys('Escape'); await keys('i'); await w();
+    await page.keyboard.press('Control+Home'); await page.keyboard.insertText('Edited *first* line.\n\n'); await page.keyboard.press('Control+Enter'); await w();
+    check('an edited description is staged', (await staged()).description?.markdown.startsWith('Edited *first* line.'), await staged());
+    await shot('jira-description-staged');
+    await write();
+    const sentDoc = JSON.stringify((await has()).description);
+    check('the edit keeps the mention, the status, the attachment and the panel', (await has()).description.content[0].content[1].marks[0].type === 'em' && ['"id":"u-bo"', 'AT RISK', '"id":"m-1"', '"panelType":"info"', '"title":"Logs"', 'inlineCard'].every((kept) => sentDoc.includes(kept)), sentDoc);
+
+    // The summary and the details are edited from their rows, and any field by :set.
+    await keys('g', 'g', 'i'); await w(200);
+    check('i on the title edits the summary', (await typed()) === 'summary Uploads over 2 GB time out', await typed());
+    await type(' (large)'); await keys('Enter'); await w(200);
+    await go('Due date'); await keys('i'); await w(200);
+    check('i on a detail asks for its value', (await typed()) === 'set due-date ', await typed());
+    await type('2026-12-01'); await keys('Enter'); await w(200);
+    await go('Story points'); await keys('Enter'); await w(200);
+    check('Enter on a detail asks too, with what it holds', (await typed()) === 'set story-point-estimate 5', await typed());
+    await keys('Backspace'); await type('8'); await keys('Enter'); await w(200);
+    await keys(':'); await type('set te'); await w(200);
+    check(':set offers the fields that can be set', (await shown('cmd-list'))?.some((line) => line.startsWith('team')), await shown('cmd-list'));
+    await type('am '); await w(200);
+    const allowed = (await shown('cmd-list')) || [];
+    check('and the values a field allows', ['Platform', 'Ingest', 'Tooling'].every((team) => allowed.includes(team)), allowed);
+    await type('ing'); await keys('Enter'); await w(200);
+    await cmd('set reporter bo'); await cmd('set reviewers ana, cy'); await cmd('set start 2026-12-01 09:30'); await cmd('set tags alpha beta'); await cmd('set due-date tomorrow');
+    let fields = (await staged()).fields || {};
+    check('fields of each kind are staged', (await staged()).summary === 'Uploads over 2 GB time out (large)' && fields.duedate?.to.Text === '2026-12-01' && fields.customfield_10016?.to.Number === 8 && fields.customfield_10030?.to.One.name === 'Ingest' && fields.reporter?.to.One.id === 'u-bo' && fields.customfield_10031?.to.Many.map((who) => who.id).join() === 'u-ana,u-cy' && /^2026-12-01T09:30:00\.000[+-]\d{4}$/.test(fields.customfield_10036?.to.Text) && fields.customfield_10034?.to.Words.join() === 'alpha,beta', await staged());
+    await keys('u'); await w(200);
+    check('undo takes the last one back', (await staged()).fields.customfield_10034 == null, await staged());
+    await page.keyboard.press('Control+r'); await w(200);
+    check('and redo sets it again', (await staged()).fields.customfield_10034?.to.Words.length === 2, await staged());
+    await shot('jira-fields-staged');
+    await cmd('w'); await w(); await shot('jira-fields-plan'); await keys('y'); await w(1500);
+    const put = JSON.parse((await writes()).filter((call) => call.startsWith('PUT /rest/api/3/issue/DEMO-2 ')).pop().split(' ').slice(2).join(' ')).fields;
+    check('one call sets them all, as Jira takes each', put.summary.endsWith('(large)') && put.duedate === '2026-12-01' && put.customfield_10016 === 8 && put.customfield_10030.id === '502' && put.reporter.accountId === 'u-bo' && put.customfield_10031.length === 2 && put.customfield_10034.length === 2, put);
+    check('and the edits are gone once written', Object.keys(await staged()).length === 0 && (await has()).reporter.displayName === 'Bo Chen', await staged());
+
+    // A field Jira won't take stays staged.
+    await cmd('set locked changed'); await write(); await keys('Escape');
+    check('a refused field stays staged', (await staged()).fields?.customfield_10035?.to.Text === 'changed' && (await has()).customfield_10035 === 'as made', await staged());
+    await cmd('discard');
+
+    // A comment of yours is edited where it shows, and deleted with dd. Someone else's is neither.
+    await go('I will take'); await keys('i'); await w();
+    check('i on your comment opens it', (await panel()) === 'I will take this one.', await panel());
+    await page.keyboard.press('Control+End'); await page.keyboard.insertText(' **Soon.**'); await page.keyboard.press('Control+Enter'); await w();
+    await write();
+    const mine = (await has()).comment.comments.find((c) => c.body.content[0].content[0].text.startsWith('I will take'));
+    check('an edited comment reaches Jira', mine?.body.content[0].content[1]?.marks[0].type === 'strong', mine);
+    await go('I can reproduce'); await keys('d', 'd'); await w(200);
+    check('someone else\'s comment is not yours to delete', Object.keys(await staged()).length === 0, await staged());
+    await go('I will take'); await keys('d', 'd'); await w(200);
+    check('dd stages your comment to go', (await staged()).deleted?.length === 1, await staged());
+    await write();
+    check('and Jira deletes it', !(await has()).comment.comments.some((c) => JSON.stringify(c.body).includes('I will take')), (await has()).comment.comments.length);
+    await keys('-'); await w(300);
+
     // Text too long for its room goes round while the cursor is on its row, and only then.
     await fake('/__add', { summary: 'Teach the uploader to retry with backoff, ' + 'and to say why it gave up, '.repeat(8) + 'at last', status: 'To Do', who: 'me', extra: { sprints: [4] } });
     await cmd('refresh'); await w(1500); await cmd('tab my'); await w(300);
-    const go = async (words) => { await keys('/'); await type(words); await keys('Enter'); await w(1500); };
     await page.mouse.move(640, 700); await go('Arrived meanwhile');
     check('a card whose text fits is still', !(await moving()) && (await frames()) <= 2, await frames());
     await go('Teach the uploader'); await shot('jira-loop-card');

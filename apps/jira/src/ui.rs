@@ -27,12 +27,16 @@ impl App {
     /// status command and "In Pro". None while the command itself is being typed.
     fn valued(line: &str) -> Option<(&'static commands::Command, &str)> {
         let (command, rest) = commands::split(line)?;
+        // What follows :set keeps a space at its end, which says the field's name is done.
+        let rest = if command.action == Action::Set { line.trim_start().split_once(' ').map(|(_, rest)| rest.trim_start()) } else { rest };
         Some((command, rest?)).filter(|(command, _)| matches!(command.takes, Takes::Asks | Takes::Text))
     }
 
     /// What `value` so far is still being typed: all of it, or for a list of names, the last one.
     fn word<'v>(command: &commands::Command, value: &'v str) -> &'v str {
         match command.action {
+            // A field's name, then what it's set to: for several values, the last.
+            Action::Set => value.split_once(' ').map_or(value, |(_, to)| to.rsplit(',').next().unwrap_or_default().trim_start()),
             Action::Labels => value.rsplit([' ', ',']).next().unwrap_or_default(),
             Action::Components | Action::Versions => value.rsplit(',').next().unwrap_or_default().trim_start(),
             _ => value,
@@ -99,6 +103,7 @@ impl App {
             Action::Versions => noted(seen(&|issue| &issue.versions), ""),
             Action::Layout => noted(vec!["list".into(), "board".into()], ""),
             Action::Keys => noted(vec!["vim".into(), "standard".into()], ""),
+            Action::Set => self.settable(&keys, value),
             Action::Theme => noted(vimui::theme::names().into_iter().map(str::to_string).collect(), ""),
             // A colour's name, then the colour.
             Action::Color if !value.trim_start().contains(' ') => noted(vimui::theme::COLORS.iter().map(|name| name.to_string()).collect(), ""),
@@ -109,10 +114,32 @@ impl App {
         options.into_iter().filter(|(name, note)| name.to_lowercase().contains(&word) || note.to_lowercase().contains(&word)).collect()
     }
 
+    /// What can follow `:set`: the fields of the first of `keys` that can be set, each with what it holds,
+    /// then for the field named, the values Jira allows or the people known.
+    fn settable(&self, keys: &[String], value: &str) -> Vec<(String, String)> {
+        let detail = keys.first().and_then(|key| self.details.get(key));
+        let metas = || detail.into_iter().flat_map(|detail| &detail.meta);
+        let Some((field, _)) = value.split_once(' ') else {
+            let own = ["summary", "description", "status", "assignee", "priority", "sprint", "labels", "components", "fix-versions"].map(|name| (name.to_string(), String::new()));
+            return own.into_iter().chain(metas().map(|meta| (meta.slug(), detail.map(|detail| detail.has(&meta.id)).unwrap_or_default()))).collect();
+        };
+        match metas().find(|meta| meta.slug() == field.to_lowercase()) {
+            Some(meta) if matches!(meta.kind, model::Kind::User | model::Kind::Users) => self.known_people().into_iter().map(|person| (person.name, String::new())).collect(),
+            Some(meta) => meta.allowed.iter().map(|named| (named.name.clone(), String::new())).collect(),
+            None => Vec::new(),
+        }
+    }
+
     /// Asks Jira for the people an issue can go to whose names fit the word typed after :assign.
     pub(super) fn look_up_people(&mut self) {
         let line = self.cmd.value();
-        let Some(word) = Self::valued(&line).filter(|(command, _)| command.action == Action::Assign).map(|(_, value)| value.trim().to_string()) else { return };
+        // Or after :set and a field that takes people.
+        let people = |(command, value): &(&commands::Command, &str)| match command.action {
+            Action::Assign => true,
+            Action::Set => !self.settable(&self.focused(), value).is_empty() && self.settable(&self.focused(), value) == self.settable(&self.focused(), "reporter "),
+            _ => false,
+        };
+        let Some(word) = Self::valued(&line).filter(people).map(|(command, value)| Self::word(command, value).trim().to_string()) else { return };
         let Some(key) = self.focused().into_iter().next() else { return };
         if word.is_empty() || word == self.people.0 {
             return;
@@ -123,7 +150,7 @@ impl App {
             with_app(|app| {
                 // Answers can come back out of order; only the one for what's typed now counts.
                 let typed = app.cmd.value();
-                if Self::valued(&typed).map(|(_, value)| value.trim()) == Some(&word) {
+                if Self::valued(&typed).map(|(command, value)| Self::word(command, value).trim()) == Some(&word) {
                     app.people = (word, found.map(|text| jira::people(&text)).unwrap_or_default());
                     if app.cmd.completing.is_none() {
                         app.show_matches();
@@ -251,9 +278,15 @@ impl App {
     /// Keeps what the panel holds: a config, if it reads (an empty one is the usual one), or a comment.
     fn save_panel(&mut self) {
         let text = self.panel.value();
-        if let Editing::Description(key) = &self.editing {
-            let key = [key.clone()];
-            self.edit_new(&key, |new| new.description = text.trim().to_string());
+        if let Editing::Rich { key, what, kept } = &self.editing {
+            // Text that would lose a mention or an attachment, or that Jira can't take, isn't kept: the
+            // panel stays open and says why.
+            let rich = Rich { markdown: text.trim().to_string(), kept: kept.clone() };
+            if let Err(why) = rich.doc() {
+                return self.panel.fail(&why, &page::plain);
+            }
+            let (key, what) = (key.clone(), what.clone());
+            self.set_rich(&key, what, rich);
             self.close_panel();
             return self.draw();
         }
@@ -279,7 +312,7 @@ impl App {
     pub(super) fn paint_panel(&self) {
         match self.editing {
             Editing::Config => self.panel.paint(&rc::paint),
-            Editing::Comment { .. } | Editing::Description(_) => self.panel.paint(&page::plain),
+            Editing::Comment { .. } | Editing::Rich { .. } => self.panel.paint(&page::plain),
         }
     }
 
@@ -315,7 +348,7 @@ impl App {
                 IssueRow::Description | IssueRow::Comments | IssueRow::Author(_) => menu::Target::Heading,
                 IssueRow::Draft(_) | IssueRow::DraftLine(..) => menu::Target::Draft,
                 IssueRow::Compose => menu::Target::Compose,
-                IssueRow::Text(..) | IssueRow::Empty => menu::Target::Other,
+                IssueRow::Text(..) | IssueRow::Empty | IssueRow::Extra(_) => menu::Target::Other,
             }),
         };
         target.map(menu::items).unwrap_or_default()

@@ -7,7 +7,7 @@ use vimui::draw::PAD;
 use vimui::markdown::{self, Line};
 pub use vimui::rows::{Rows, LINE_H};
 
-use crate::model::{Detail, Group, Grouping, Issue};
+use crate::model::{Detail, FieldIds, Group, Grouping, Issue};
 
 pub use vimui::tabs::TABS_H;
 /// Where the list's first row starts, under the tabs.
@@ -239,6 +239,18 @@ impl Field {
     }
 }
 
+/// Jira's id for the field a usual details row shows, when the row is set the general way, by `:set`:
+/// the reporter, the parent, and whichever of the site's story points fields the issue has.
+pub fn field_id(field: Field, ids: &FieldIds, detail: Option<&Detail>) -> Option<String> {
+    let has = |id: &&String| detail.is_some_and(|detail| detail.meta.iter().any(|meta| meta.id == **id));
+    match field {
+        Field::Reporter => Some("reporter".to_string()),
+        Field::Parent => Some("parent".to_string()),
+        Field::Points => ids.points.iter().find(has).or(ids.points.first()).cloned(),
+        _ => None,
+    }
+}
+
 pub const TITLE_H: f64 = 80.0;
 pub const FIELD_H: f64 = 26.0;
 /// The heading over the description, and over the comments.
@@ -253,6 +265,8 @@ pub const COMMENT_X: f64 = TEXT_X + 26.0;
 pub enum IssueRow {
     Title,
     Field(Field),
+    /// One of the other fields Jira lets be set, by its place among them.
+    Extra(usize),
     /// The description's heading, and the comments'.
     Description,
     Comments,
@@ -321,6 +335,9 @@ pub fn issue(detail: Option<&Detail>, drafts: &[String], fit: &Fit) -> Laid {
         laid.push(IssueRow::Field(field), FIELD_H);
     }
     let Some(detail) = detail else { return laid };
+    for extra in 0..detail.extras().len() {
+        laid.push(IssueRow::Extra(extra), FIELD_H);
+    }
     let text = |block: usize, text: &str, x: f64| markdown::lines(text, fit.width - x - PAD, &|nth| fit.details.contains(&(block, nth)), fit.measure);
     laid.push(IssueRow::Description, SECTION_H);
     if !fit.folds.contains(&IssueRow::Description) {
@@ -433,7 +450,7 @@ mod tests {
     #[test]
     fn an_issue_shows_its_details_then_its_text_and_comments() {
         let comment = |body: &str| Comment { body: body.into(), ..Comment::default() };
-        let detail = Detail { description: "First.\n\nSecond.".into(), comments: vec![comment("One"), comment("Two")], transitions: Vec::new() };
+        let detail = Detail { description: "First.\n\nSecond.".into(), comments: vec![comment("One"), comment("Two")], ..Detail::default() };
         let (folds, details) = (BTreeSet::from([IssueRow::Author(0)]), BTreeSet::new());
         let fit = Fit { width: 800.0, measure: &|_, _, _| 7.0, folds: &folds, details: &details };
         let laid = issue(Some(&detail), &["Mine".to_string()], &fit);
