@@ -821,6 +821,7 @@ mod tests {
         Pr {
             key: "o/r#1".into(),
             title: "T".into(),
+            titled: "T".into(),
             author: "a".into(),
             head: "abc".into(),
             from: "fix".into(),
@@ -1036,6 +1037,17 @@ mod tests {
         assert_eq!((pr.conversation.len(), pr.conversation[0].body.as_str()), (before + 1, "newer"));
         pr.apply(|_| None, "me");
         assert_eq!(pr.conversation.len(), before, "back to how GitHub has it");
+    }
+
+    #[test]
+    fn a_changed_title_shows_until_its_taken_back() {
+        let mut pr = sample();
+        let (was, path) = (pr.title.clone(), pr.title_path());
+        assert_eq!(path, "repos/o/r/pulls/1#title");
+        pr.apply(|p| (p == "repos/o/r/pulls/1#title").then_some("A better title"), "me");
+        assert_eq!((pr.title.as_str(), pr.titled.as_str()), ("A better title", was.as_str()));
+        pr.apply(|_| None, "me");
+        assert_eq!(pr.title, was);
     }
 
     #[test]

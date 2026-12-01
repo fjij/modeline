@@ -155,6 +155,12 @@ const github = require('./github-mock.js');
     await type('Good point.'); await keys('Escape'); await w();
     check('the reply waits in its thread', (await edits()).rewrites?.['repos/o/r/pulls/5/comments/9/replies']?.body === 'Good point.', await edits());
 
+    // The PR's title, changed from the title there is.
+    await keys('g', 'g', 'i'); await w(300);
+    check('i on the title opens it on the command line', (await page.evaluate(() => document.getElementById('cmd').value)) === 'title Add a hello', await page.evaluate(() => document.getElementById('cmd').value));
+    await type(' again'); await keys('Enter'); await w();
+    check('the new title waits to be written', (await edits()).rewrites?.['repos/o/r/pulls/5#title']?.body === 'Add a hello again', await edits());
+
     // The plan, and the write.
     await cmd('w'); await w();
     check('the plan shows its buttons', await visible('plan-buttons'));
@@ -164,7 +170,9 @@ const github = require('./github-mock.js');
     const review = sent.filter((call) => call.startsWith('POST /repos/o/r/pulls/5/reviews '));
     check('the review reaches GitHub once', review.length === 1 && review[0].includes('"event":"APPROVE"') && review[0].includes('nit: name this'), sent);
     const reply = sent.filter((call) => call.startsWith('POST /repos/o/r/pulls/5/comments/9/replies '));
-    check('the reply reaches its thread once, and nothing else is sent', reply.length === 1 && reply[0].includes('"body":"Good point."') && sent.length === 2, sent);
+    check('the reply reaches its thread once, and nothing else is sent', reply.length === 1 && reply[0].includes('"body":"Good point."') && sent.length === 3, sent);
+    const title = sent.filter((call) => call.startsWith('PATCH /repos/o/r/pulls/5 '));
+    check('the title reaches the PR', title.length === 1 && title[0].includes('"title":"Add a hello again"'), sent);
 
     // A theme colours the page's own elements as well as the canvas, and one of its colours can be set.
     const css = (name) => page.evaluate((name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim(), name);

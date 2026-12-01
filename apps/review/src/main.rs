@@ -742,6 +742,10 @@ impl App {
         // A command that needs text asks for it on the command line. The others that aren't about the
         // cursor's row run the same from anywhere.
         let command = commands::of(action);
+        // A change of title starts from the title there is.
+        if let Some(title) = self.focused_pr().filter(|_| action == Action::Retitle).and_then(|key| Some(self.prs.get(&key)?.title.clone())) {
+            return self.open_cmd(&format!("{} {title}", command.name));
+        }
         match command.takes {
             Takes::Count => {}
             Takes::Asks => return self.open_cmd(&format!("{} ", command.name)),
@@ -1569,6 +1573,8 @@ impl App {
             (Action::Open, Row::More(f)) => self.show_more(key, f, usize::MAX, count.unwrap_or(1) as u32 * MORE_LINES),
             (Action::Open | Action::Comment | Action::Reply, Row::Line(..)) => self.new_draft(key, range),
             (Action::Open, Row::Title) => self.edit_verdict(key),
+            // The keys that put the caret in text change the title, from the title there is.
+            (Action::Comment | Action::Edit, Row::Title) => self.run(Action::Retitle, None),
             (Action::Open | Action::Comment | Action::Reply, Row::Compose) => self.compose_message(key, ""),
             (Action::Resolve, Row::Thread(t, _) | Row::Raised(t)) => self.toggle_resolved(key, t),
             // A thread listed under its review goes to where it is on the code. A reply starts from there.
@@ -2721,6 +2727,19 @@ impl App {
                 self.search = Some(arg.to_string());
                 self.run(Action::SearchNext, None);
             }
+            // A title put back the way GitHub has it is no change.
+            Action::Retitle => {
+                let Some((key, pr)) = self.focused_pr().and_then(|key| Some((key.clone(), self.prs.get(&key)?))) else {
+                    return self.message = "Open the PR to change its title".into();
+                };
+                let (path, title) = (pr.title_path(), arg.trim().to_string());
+                match title.as_str() {
+                    "" => return self.message = "A PR needs a title".into(),
+                    title if title == pr.titled => _ = self.edits.rewrites.remove(&path),
+                    _ => _ = self.edits.rewrites.insert(path, model::Rewrite { key, body: title }),
+                }
+                self.changed();
+            }
             Action::Request | Action::Unrequest => {
                 let keys = self.focused_prs();
                 for (key, who) in keys.iter().flat_map(|key| arg.split_whitespace().map(move |w| (key, w.trim_start_matches('@')))) {
@@ -3386,6 +3405,7 @@ impl App {
             Op::Rewrite { key, path, .. } => {
                 let what = match () {
                     _ if path.ends_with("/replies") => "reply",
+                    _ if path.ends_with("#title") => "title",
                     _ if path.contains("/comments/") || path.contains("/reviews/") => "edit comment",
                     _ => "description",
                 };
@@ -4792,13 +4812,15 @@ async fn execute(token: &str, op: &Op) -> Result<Op, String> {
             github::changed(&answer)
         }
         Op::Rewrite { path, body, .. } => {
-            // A reply is new; a review's message is replaced; everything else is patched.
-            let method = match () {
-                _ if path.ends_with("/replies") => "POST",
-                _ if path.contains("/reviews/") => "PUT",
-                _ => "PATCH",
+            // A change of title goes where the description does, as the title. A reply is new; a review's
+            // message is replaced; everything else is patched.
+            let (method, path, field) = match path.strip_suffix("#title") {
+                Some(pr) => ("PATCH", pr, "title"),
+                None if path.ends_with("/replies") => ("POST", path.as_str(), "body"),
+                None if path.contains("/reviews/") => ("PUT", path.as_str(), "body"),
+                None => ("PATCH", path.as_str(), "body"),
             };
-            api::call(token, method, &format!("{API}/{path}"), Some(&serde_json::json!({ "body": body }).to_string())).await.map(drop)
+            api::call(token, method, &format!("{API}/{path}"), Some(&serde_json::json!({ field: body }).to_string())).await.map(drop)
         }
         Op::Request { key, requests } => {
             let (repo, number) = key.split_once('#').ok_or("bad PR key")?;

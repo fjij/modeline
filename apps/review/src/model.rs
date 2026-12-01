@@ -400,7 +400,9 @@ pub struct Thread {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Pr {
     pub key: String,
+    /// The title shown: yours while a change to it waits to be written, else `titled`, as GitHub has it.
     pub title: String,
+    pub titled: String,
     pub author: String,
     /// The head commit the diff was fetched at. Comments attach to it.
     pub head: String,
@@ -441,7 +443,13 @@ impl Pr {
         format!("{}/comments/{thread}/replies", self.description_path())
     }
 
+    /// Where a change of title is kept among your edits: it's written to the same place as the description.
+    pub fn title_path(&self) -> String {
+        format!("{}#title", self.description_path())
+    }
+
     pub fn apply<'e>(&mut self, edit: impl Fn(&str) -> Option<&'e str>, me: &str) {
+        self.title = edit(&self.title_path()).map_or_else(|| self.titled.clone(), str::to_string);
         // A reply of yours waiting to be sent shows last in its thread.
         for t in 0..self.threads.len() {
             let path = self.reply_path(self.threads[t].id);
@@ -703,7 +711,8 @@ impl Edits {
     pub fn rewritten(&self, key: &str) -> Option<String> {
         let paths: Vec<&String> = self.rewrites.iter().filter(|(_, r)| r.key == key).map(|(path, _)| path).collect();
         let comments = paths.iter().filter(|path| path.contains("/comments/") || path.contains("/reviews/")).count();
-        let description = (paths.len() > comments).then(|| "description".to_string());
+        let title = paths.iter().any(|path| path.ends_with("#title")).then(|| "title".to_string());
+        let description = (paths.len() > comments + title.iter().count()).then(|| "description".to_string());
         let comments = match comments {
             0 => None,
             1 => Some("1 comment".to_string()),
@@ -714,7 +723,7 @@ impl Edits {
             1 => Some("1 thread".to_string()),
             n => Some(format!("{n} threads")),
         };
-        Some([description, comments, threads].into_iter().flatten().collect::<Vec<_>>().join(" · ")).filter(|label| !label.is_empty())
+        Some([title, description, comments, threads].into_iter().flatten().collect::<Vec<_>>().join(" · ")).filter(|label| !label.is_empty())
     }
 
     /// Marks all of `ids` done, or if they all are already, none of them.

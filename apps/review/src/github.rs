@@ -632,6 +632,7 @@ pub fn pr(
     Ok(Pr {
         key: key.to_string(),
         title: info["title"].as_str().unwrap_or_default().to_string(),
+        titled: info["title"].as_str().unwrap_or_default().to_string(),
         author,
         head: info["head"]["sha"].as_str().unwrap_or_default().to_string(),
         from: info["head"]["ref"].as_str().unwrap_or_default().to_string(),

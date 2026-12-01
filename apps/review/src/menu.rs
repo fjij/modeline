@@ -61,6 +61,7 @@ pub fn items(target: Target, paste: bool, changes: &[Transition]) -> Vec<(&'stat
         Target::Folder => vec![("Rename…", Action::Comment), ("Hide with its PRs", Action::Done), folder],
         Target::Group => vec![],
         Target::Title => {
+            let retitle = ("Change title…", Action::Retitle);
             let stand = changes.iter().filter_map(|to| match to {
                 Transition::Ready => Some(("Mark ready for review", Action::Ready)),
                 Transition::Draft => Some(("Convert to draft", Action::Draft)),
@@ -70,7 +71,7 @@ pub fn items(target: Target, paste: bool, changes: &[Transition]) -> Vec<(&'stat
                 // These are the ways a merge can go, not things to ask for.
                 Transition::AutoMerge | Transition::Queue => None,
             });
-            [review.to_vec(), vec![("Comment…", Action::Comment), ("Edit description…", Action::Edit)], stand.collect(), link.to_vec()].concat()
+            [review.to_vec(), vec![("Comment…", Action::Comment), retitle, ("Edit description…", Action::Edit)], stand.collect(), link.to_vec()].concat()
         }
         Target::Line => vec![("Comment…", Action::Comment), ("Copy", Action::Yank)],
         Target::Reviewers { any } => {
