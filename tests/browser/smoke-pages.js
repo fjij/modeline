@@ -13,7 +13,7 @@ const { PORTS, serve, browse, finish } = require('./harness.js');
     check('the front page links to both apps', links.includes('review/?demo') && links.includes('kanban/'), links);
     const browser = await page.context().newCDPSession(page);
     check('the front page itself has no manifest', (await browser.send('Page.getAppManifest')).url === '');
-    const drawn = { kanban: () => page.evaluate(() => document.querySelector('canvas').width > 0), review: async () => (await text('bar-summary')) === '4 notifications · 5 from searches' };
+    const drawn = { kanban: () => page.evaluate(() => document.querySelector('canvas').width > 0), review: async () => (await text('bar-summary')) === '4 notifications · 5 from searches · demo, with made-up PRs' };
 
     for (const [app, address] of [['kanban', 'kanban/'], ['review', 'review/?demo']]) {
       await page.context().setOffline(false);

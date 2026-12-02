@@ -8,17 +8,28 @@
   <style>
     body { margin: 4rem auto; padding: 0 1.5rem; max-width: 38rem; font: 16px/1.6 system-ui, -apple-system, sans-serif; }
     h1 { margin-bottom: 0; }
-    li { margin: 0.75rem 0; }
+    h2 { margin: 2rem 0 0; font-size: 1.15rem; }
+    h2 + p { margin-top: 0.25rem; }
+    li { margin: 0.4rem 0; }
   </style>
 </head>
 <body>
   <h1>vimui</h1>
   <p>Small web apps you drive from the keyboard, the way you drive vim.</p>
+  <h2>Review</h2>
+  <p>Review GitHub pull requests.</p>
   <ul>
-    <li><a href="review/?demo">Review</a>: review GitHub pull requests. This is a demo with made-up pull requests. Nothing you write is sent anywhere.</li>
-    <li><a href="kanban/">Kanban</a>: a kanban board kept in your browser.</li>
+    <li><a href="review/?demo">Try the demo</a>: made-up pull requests. It needs no account, and nothing you write is sent anywhere.</li>
+    <li><a href="review/">Open the app</a>: your own pull requests. It asks for a GitHub token and keeps it in this browser.</li>
+    <li><a href="review/?install">Install the app</a></li>
   </ul>
-  <p>Each one installs as an app of its own, and then opens without a network. Use your browser's install button, or type <code>:install</code> in the review app, or press <code>gA</code> in the kanban app.</p>
+  <h2>Kanban</h2>
+  <p>A kanban board kept in this browser. There is no demo: this is the app.</p>
+  <ul>
+    <li><a href="kanban/">Open the app</a></li>
+    <li><a href="kanban/?install">Install the app</a></li>
+  </ul>
+  <p>An installed app has a window of its own and opens without a network.</p>
   <p><a href="https://github.com/fjij/vimui">Source on GitHub</a></p>
 </body>
 </html>

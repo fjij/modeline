@@ -1227,7 +1227,7 @@ impl App {
         };
         // A refresh says what it's doing, when it knows.
         let doing = self.progress.as_ref().filter(|_| self.screen == Screen::Inbox).map_or("refreshing…".to_string(), |(what, _)| format!("{what}…"));
-        let notes = [(pending > 0, format!("{pending} to write")), (self.owned_only, "files you own only".into()), (refreshing, doing)];
+        let notes = [(demo(), "demo, with made-up PRs".into()), (pending > 0, format!("{pending} to write")), (self.owned_only, "files you own only".into()), (refreshing, doing)];
         let done = self.progress.as_ref().filter(|_| self.screen == Screen::Inbox).map_or(0.0, |(_, done)| *done);
         let _ = self.progress_bar.style().set_property("width", &format!("{}%", done * 100.0));
         let counts = counts.into_iter().filter(|(n, _)| *n > 0).map(|(n, what)| format!("{n} {what}"));

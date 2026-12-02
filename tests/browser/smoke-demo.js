@@ -12,7 +12,7 @@ const { PORTS, serveApp, browse, finish } = require('./harness.js');
     const asked = [];
     page.on('request', (request) => { if (!request.url().startsWith(`http://127.0.0.1:${PORTS.review}/`) && !request.url().startsWith('data:')) asked.push(request.url()); });
     await page.reload(); await w(1500);
-    check('the inbox lists the sample', (await text('bar-summary')) === '4 notifications · 5 from searches', await text('bar-summary'));
+    check('the inbox lists the sample', (await text('bar-summary')) === '4 notifications · 5 from searches · demo, with made-up PRs', await text('bar-summary'));
     check('the visitor has a name', (await text('bar-login')) === 'you', await text('bar-login'));
     await shot('demo-inbox');
 
@@ -30,7 +30,7 @@ const { PORTS, serveApp, browse, finish } = require('./harness.js');
     await shot('demo-written');
     await keys('-'); await w(600);
     check('the inbox\'s address keeps ?demo', page.url().endsWith('/?demo'), page.url());
-    check('a reviewed PR leaves the inbox and the search for PRs to review', (await text('bar-summary')) === '3 notifications · 4 from searches', await text('bar-summary'));
+    check('a reviewed PR leaves the inbox and the search for PRs to review', (await text('bar-summary')) === '3 notifications · 4 from searches · demo, with made-up PRs', await text('bar-summary'));
 
     for (const [key, value] of Object.entries(real)) check(`the real app's ${key} is untouched`, (await stored(key)) === value, await stored(key));
     check('the demo stores no token', (await stored('demo.review.token')) === null, await stored('demo.review.token'));
