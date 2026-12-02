@@ -93,6 +93,8 @@ struct App {
     /// Visual mode's fixed end: a task index in the cursor's column.
     anchor: Option<usize>,
     help: bool,
+    /// Something to tell the user, until the next thing they do.
+    notice: &'static str,
     drag: Option<Drag>,
     pan: Option<(f64, f64)>,
     editing: Option<Edit>,
@@ -195,6 +197,7 @@ fn main() {
         selected: None,
         anchor: None,
         help: false,
+        notice: "",
         drag: None,
         pan: None,
         editing: None,
@@ -269,8 +272,11 @@ impl App {
 
     fn run(&mut self, action: Action, count: Option<usize>) {
         let n = count.unwrap_or(1);
+        self.notice = "";
         match action {
             Action::Help => self.help = !self.help,
+            Action::Install if !install() => self.notice = "This browser has no install to offer",
+            Action::Install => {}
             Action::EditKeymap => self.open_keymap(),
             Action::Undo => (0..n).for_each(|_| self.time_travel(History::undo)),
             Action::Redo => (0..n).for_each(|_| self.time_travel(History::redo)),
@@ -769,9 +775,10 @@ impl App {
             _ => None,
         };
         let status = format!(
-            "{}{}",
+            "{}{}{}",
             if visual.is_some() { "-- VISUAL --  " } else { "" },
             self.typed.shown(),
+            self.notice,
         );
         let help = self.help.then(|| self.keymap.help(self.mode(), keymap::ACTIONS));
         // While typing a search, highlight what it would find, like vim's incsearch.
@@ -889,6 +896,18 @@ fn measure_baseline(document: &web_sys::Document) -> f64 {
     let baseline = marker.get_bounding_client_rect().bottom() - line.get_bounding_client_rect().top();
     line.remove();
     baseline
+}
+
+/// Shows the browser's offer to install the app, which the page keeps when the browser makes one. False when
+/// there's none to show: the browser makes none, or the app is installed already.
+fn install() -> bool {
+    let window: JsValue = web_sys::window().unwrap().into();
+    let name = JsValue::from_str("installPrompt");
+    let Ok(offer) = js_sys::Reflect::get(&window, &name) else { return false };
+    let Ok(show) = js_sys::Reflect::get(&offer, &"prompt".into()).and_then(|show| show.dyn_into::<js_sys::Function>()) else { return false };
+    // An offer can be shown once.
+    let _ = js_sys::Reflect::set(&window, &name, &JsValue::UNDEFINED);
+    show.call0(&offer).is_ok()
 }
 
 fn storage() -> Option<Storage> {

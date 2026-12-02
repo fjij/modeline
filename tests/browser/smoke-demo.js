@@ -34,6 +34,7 @@ const { PORTS, serveApp, browse, finish } = require('./harness.js');
 
     for (const [key, value] of Object.entries(real)) check(`the real app's ${key} is untouched`, (await stored(key)) === value, await stored(key));
     check('the demo stores no token', (await stored('demo.review.token')) === null, await stored('demo.review.token'));
+    check('a local server gets no worker', (await page.evaluate(() => navigator.serviceWorker.getRegistrations())).length === 0);
     check('nothing outside the app was asked for', asked.length === 0, asked);
   }, { init });
   finish(failed);

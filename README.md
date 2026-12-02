@@ -22,6 +22,9 @@ What they share:
   data in the page, so it needs no token and nothing you write is sent anywhere. Without `?demo` it's the real app.
 - https://fjij.github.io/vimui/kanban/ is the kanban app.
 
+Each installs as an app of its own from there, and then opens without a network: use the browser's install
+button, `:install` in the review app or `gA` in the kanban app. `pages/icons.py` draws their icons.
+
 `.github/workflows/pages.yml` publishes both from `main`, with `pages/build.sh`.
 
 ## Run one

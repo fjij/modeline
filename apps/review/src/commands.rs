@@ -59,6 +59,7 @@ pub enum Action {
     Redo,
     Command,
     Help,
+    Install,
     Search,
     SearchNext,
     SearchPrev,
@@ -223,6 +224,7 @@ pub const COMMANDS: &[Command] = &[
     c(Action::Token, "token", "set the GitHub token").args("<token>").asks(),
     c(Action::Command, "command", "list and run commands").keyed(),
     c(Action::Help, "help", "list keys"),
+    c(Action::Install, "install", "install as an app"),
 ];
 
 /// The command called `name`, or that answers to it.

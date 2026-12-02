@@ -6,6 +6,22 @@
   <title>Review</title>
   <link data-trunk rel="rust" data-wasm-opt="z">
   <link data-trunk rel="css" href="../../crates/vimui/page.css">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0f0f11" media="(prefers-color-scheme: dark)">
+  <link data-trunk rel="copy-file" href="manifest.webmanifest">
+  <link data-trunk rel="copy-file" href="icon-192.png">
+  <link data-trunk rel="copy-file" href="icon-512.png">
+  <link data-trunk rel="copy-file" href="icon-maskable-512.png">
+  <link data-trunk rel="copy-file" href="../../crates/vimui/sw.js">
+  <script>
+    // The browser's offer to install the app, kept for the install command to show.
+    addEventListener('beforeinstallprompt', (offer) => { offer.preventDefault(); window.installPrompt = offer; });
+    // The worker keeps the app opening offline. Only where the app is hosted, under a path of its own: a
+    // local server serves it at the root, and there a kept copy would hide new builds.
+    if ('serviceWorker' in navigator && location.pathname.split('/').length > 2) navigator.serviceWorker.register('sw.js');
+  </script>
 </head>
 <body>
   <canvas id="view" tabindex="0"></canvas>

@@ -24,7 +24,7 @@ use vimui::jumps::Jumps;
 use vimui::draw::Live;
 use vimui::rows::{center, reveal, Cursor};
 use vimui::tabs::{Strip, Tabs};
-use vimui::web::{demo, listen, load_item, measure_baseline, open_url, save_item};
+use vimui::web::{demo, install, listen, load_item, measure_baseline, open_url, save_item};
 use vimui::page::Asking;
 use vimui::{anim, markdown, page};
 use wasm_bindgen::prelude::*;
@@ -860,6 +860,8 @@ impl App {
             }
             Action::Command => self.open_cmd(""),
             Action::Help => self.open_help(),
+            Action::Install if !install() => self.message = "This browser has no install to offer".into(),
+            Action::Install => {}
             Action::Search => self.open_search(),
             Action::SearchNext => self.find(true, n),
             Action::SearchPrev => self.find(false, n),

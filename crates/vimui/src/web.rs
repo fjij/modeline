@@ -44,6 +44,18 @@ pub fn measure_baseline(document: &web_sys::Document) -> f64 {
     baseline
 }
 
+/// Shows the browser's offer to install the app, which the page keeps when the browser makes one. False when
+/// there's none to show: the browser makes none, or the app is installed already.
+pub fn install() -> bool {
+    let window: JsValue = web_sys::window().unwrap().into();
+    let name = JsValue::from_str("installPrompt");
+    let Ok(offer) = js_sys::Reflect::get(&window, &name) else { return false };
+    let Ok(show) = js_sys::Reflect::get(&offer, &"prompt".into()).and_then(|show| show.dyn_into::<js_sys::Function>()) else { return false };
+    // An offer can be shown once.
+    let _ = js_sys::Reflect::set(&window, &name, &JsValue::UNDEFINED);
+    show.call0(&offer).is_ok()
+}
+
 pub fn storage() -> Option<Storage> {
     web_sys::window()?.local_storage().ok().flatten()
 }

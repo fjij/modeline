@@ -35,6 +35,7 @@ pub enum Action {
     Repeat,
     Help,
     EditKeymap,
+    Install,
 }
 
 /// Every action with its config name and help text, in help-panel order.
@@ -72,6 +73,7 @@ pub const ACTIONS: &[vimkeys::ActionInfo<Action>] = &[
     (Action::Repeat, "repeat", "repeat last change"),
     (Action::Help, "help", "toggle help"),
     (Action::EditKeymap, "edit_keymap", "edit keymap"),
+    (Action::Install, "install", "install as an app"),
 ];
 
 pub const DEFAULT: &str = r#"" Keymap in vim notation, one binding per line:
@@ -111,6 +113,7 @@ map n search_next
 map N search_prev
 map ? help
 map : edit_keymap
+map gA install
 
 nmap o insert_below
 nmap O insert_above
