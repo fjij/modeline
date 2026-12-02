@@ -48,13 +48,24 @@ pub fn storage() -> Option<Storage> {
     web_sys::window()?.local_storage().ok().flatten()
 }
 
+/// Whether the page was opened as a demo, with `?demo` in its address. An app then answers from sample data
+/// of its own, and keeps what it stores apart from what it stores when used for real.
+pub fn demo() -> bool {
+    thread_local!(static DEMO: bool = web_sys::window().and_then(|w| w.location().search().ok()).is_some_and(|q| q.trim_start_matches('?').split('&').any(|part| part == "demo")));
+    DEMO.with(|demo| *demo)
+}
+
+fn stored(key: &str) -> String {
+    if demo() { format!("demo.{key}") } else { key.to_string() }
+}
+
 pub fn load_item(key: &str) -> Option<String> {
-    storage()?.get_item(key).ok()?
+    storage()?.get_item(&stored(key)).ok()?
 }
 
 pub fn save_item(key: &str, value: &str) {
     if let Some(s) = storage() {
-        let _ = s.set_item(key, value);
+        let _ = s.set_item(&stored(key), value);
     }
 }
 

@@ -6,7 +6,7 @@ const { chromium } = require('playwright-core');
 
 const root = path.resolve(__dirname, '../..');
 // The test ports. 8083 and 8084 are a dev server and a proxy that may hold real credentials: never used here.
-const PORTS = { jira: 8093, proxy: 8094, review: 8095, fake: 8089 };
+const PORTS = { jira: 8093, proxy: 8094, review: 8095, fake: 8089, pages: 8096 };
 const children = [];
 
 // Starts a server of ours and waits for it to say it's up.

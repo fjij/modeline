@@ -3,6 +3,7 @@
 
 mod api;
 mod commands;
+mod demo;
 mod diff;
 mod github;
 mod keymap;
@@ -23,7 +24,7 @@ use vimui::jumps::Jumps;
 use vimui::draw::Live;
 use vimui::rows::{center, reveal, Cursor};
 use vimui::tabs::{Strip, Tabs};
-use vimui::web::{listen, load_item, measure_baseline, open_url, save_item};
+use vimui::web::{demo, listen, load_item, measure_baseline, open_url, save_item};
 use vimui::page::Asking;
 use vimui::{anim, markdown, page};
 use wasm_bindgen::prelude::*;
@@ -529,7 +530,8 @@ fn main() {
         size: (0.0, 0.0),
         dpr: 1.0,
         scale: 1.0,
-        token: load_item(TOKEN_KEY).filter(|t| !t.is_empty()),
+        // A demo asks for no token: nothing it sends leaves the page.
+        token: load_item(TOKEN_KEY).filter(|t| !t.is_empty()).or_else(|| demo().then(|| "demo".to_string())),
         keymap,
         typed: Typed::default(),
         inbox,
@@ -551,7 +553,7 @@ fn main() {
         composing: None,
         editor_lines: 1,
         plan: None,
-        message: String::new(),
+        message: if demo() { "A demo with made-up PRs. Nothing you write is sent anywhere.".into() } else { String::new() },
         timed_message: String::new(),
         message_timer: None,
         clear_message: clear_message_fn,
@@ -1232,7 +1234,7 @@ impl App {
         // Undo, redo and save are greyed out while there's nothing for them to do. Only a PR has somewhere to
         // go back to.
         let able = [("undo", self.history.can_undo()), ("redo", self.history.can_redo()), ("save", !self.to_write().is_empty())];
-        let picture = if login.is_empty() { String::new() } else { model::avatar_of(login) };
+        let picture = if login.is_empty() { String::new() } else { picture(&model::avatar_of(login)) };
         self.header.fill(&page::Shows { title, summary: &summary, name: login, picture: &picture, able: &able, hidden: &[("back", self.screen == Screen::Inbox)], busy: refreshing });
     }
 
@@ -1496,7 +1498,9 @@ impl App {
         };
         if on != url_pr() {
             let window = web_sys::window().unwrap();
-            let url = on.map_or(window.location().pathname().unwrap_or_default(), |key| format!("#{}", key.replacen('#', "/pull/", 1)));
+            // The page's own address, with its query: a demo stays one.
+            let page = window.location().pathname().unwrap_or_default() + &window.location().search().unwrap_or_default();
+            let url = on.map_or(page, |key| format!("#{}", key.replacen('#', "/pull/", 1)));
             let _ = window.history().and_then(|history| history.push_state_with_url(&JsValue::NULL, "", Some(&url)));
         }
         self.hover_arrow = None;
@@ -3216,7 +3220,7 @@ impl App {
         let people = named.is_some_and(|(command, _)| matches!(command.action, Action::Request | Action::Unrequest));
         let listed = line.split_once(' ').is_none_or(|(head, _)| commands::subs(head).next().is_some());
         let extra = |name: &str| page::Extra {
-            picture: if people && !name.contains('/') { model::avatar_of(name) } else { String::new() },
+            picture: if people && !name.contains('/') { picture(&model::avatar_of(name)) } else { String::new() },
             keys: commands::named(name).filter(|_| listed).map(|c| self.key_of(c.action)).unwrap_or_default(),
         };
         // What Tab would fill in: the rest of the best match's name, or the name itself when what's typed
@@ -3652,7 +3656,7 @@ impl App {
             if !url.is_empty() && !self.images.contains_key(&url) {
                 let img = HtmlImageElement::new().unwrap();
                 img.set_onload(Some(&self.redraw));
-                img.set_src(&url);
+                img.set_src(&picture(&url));
                 self.images.insert(url, img);
             }
         }
@@ -4753,6 +4757,11 @@ impl App {
         }
         self.position_editor();
     }
+}
+
+/// Where to load a picture from. A demo draws its made-up people's pictures, so none is fetched.
+fn picture(url: &str) -> String {
+    if demo() { demo::picture(url) } else { url.to_string() }
 }
 
 /// Fetches the inbox's rows: who you are, your notifications, and what the searches find.

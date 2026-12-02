@@ -3,7 +3,7 @@
 
 use std::future::Future;
 
-use vimui::web::{fetch, Reply};
+use vimui::web::{demo, fetch, Reply};
 
 pub const JSON: &str = "application/vnd.github+json";
 /// Bodies in both markdown and GitHub's HTML, whose image links are signed so images from private repos load.
@@ -32,8 +32,16 @@ async fn finish(sent: impl Future<Output = Result<Reply, String>>) -> Result<Str
     }
 }
 
+/// Every request goes through here. A demo answers it from its sample data, and nothing is sent.
 fn send(token: &str, method: &str, url: &str, body: Option<&str>, accept: &str) -> impl Future<Output = Result<Reply, String>> {
-    fetch(method, url, &[("Authorization", &format!("Bearer {token}")), ("Accept", accept)], body)
+    let sent = (!demo()).then(|| fetch(method, url, &[("Authorization", &format!("Bearer {token}")), ("Accept", accept)], body));
+    let sample = sent.is_none().then(|| crate::demo::reply(method, url, body));
+    async move {
+        match (sent, sample) {
+            (Some(sent), _) => sent.await,
+            (None, sample) => sample.ok_or_else(String::new),
+        }
+    }
 }
 
 /// Every page of a list endpoint, up to `max` pages. `url` must already have a query string with per_page.

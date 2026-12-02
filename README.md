@@ -1,7 +1,7 @@
 # Vim-style work apps
 
 Three small web apps you drive from the keyboard, the way you drive vim. Each is Rust compiled to WebAssembly and
-draws itself on a canvas. They run in your browser against a local dev server; nothing is hosted.
+draws itself on a canvas. They run in your browser, from a local dev server or from the demo below.
 
 - **Review** (`apps/review`): review GitHub pull requests. An inbox of your notifications and saved searches,
   then a PR's conversation and diff with comments, approvals and merges.
@@ -15,6 +15,14 @@ What they share:
   of views, key bindings, fonts and theme. The mouse works everywhere too.
 - **Nothing is written until you say so.** Changes to GitHub or Jira are staged, can be undone, and are sent
   with `:w` only after a plan of the calls is shown and confirmed.
+
+## Demo
+
+- https://fjij.github.io/vimui/review/?demo is the review app with made-up pull requests. It answers from sample
+  data in the page, so it needs no token and nothing you write is sent anywhere. Without `?demo` it's the real app.
+- https://fjij.github.io/vimui/kanban/ is the kanban app.
+
+`.github/workflows/pages.yml` publishes both from `main`, with `pages/build.sh`.
 
 ## Run one
 
