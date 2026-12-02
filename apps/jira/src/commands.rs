@@ -38,6 +38,8 @@ pub enum Action {
     Redo,
     Command,
     Help,
+    Export,
+    Import,
     Search,
     SearchNext,
     SearchPrev,
@@ -186,6 +188,8 @@ pub const COMMANDS: &[Command] = &[
     c(Action::IssueType, "issue-type", "the type new issues are made as").args("<type>").asks(),
     c(Action::Proxy, "proxy", "say where the Jira proxy listens").args("<address>").asks(),
     c(Action::Command, "command", "list and run commands").keyed(),
+    c(Action::Export, "export", "save your data to a file"),
+    c(Action::Import, "import", "load your data from a file"),
     c(Action::Help, "help", "list keys"),
 ];
 

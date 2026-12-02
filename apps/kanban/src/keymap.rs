@@ -36,6 +36,8 @@ pub enum Action {
     Help,
     EditKeymap,
     Install,
+    Export,
+    Import,
 }
 
 /// Every action with its config name and help text, in help-panel order.
@@ -74,6 +76,8 @@ pub const ACTIONS: &[vimkeys::ActionInfo<Action>] = &[
     (Action::Help, "help", "toggle help"),
     (Action::EditKeymap, "edit_keymap", "edit keymap"),
     (Action::Install, "install", "install as an app"),
+    (Action::Export, "export", "save your board to a file"),
+    (Action::Import, "import", "load your board from a file"),
 ];
 
 pub const DEFAULT: &str = r#"" Keymap in vim notation, one binding per line:
@@ -90,7 +94,8 @@ pub const DEFAULT: &str = r#"" Keymap in vim notation, one binding per line:
 " last_task first_column last_column move_left move_down move_up move_right
 " insert_below insert_above new_column_after new_column_before rename
 " rename_start change delete yank paste_after paste_before visual search
-" search_next search_prev deselect undo redo repeat help edit_keymap
+" search_next search_prev deselect undo redo repeat help edit_keymap install
+" export import
 
 map h select_left
 map j select_down
@@ -114,6 +119,8 @@ map N search_prev
 map ? help
 map : edit_keymap
 map gA install
+map gS export
+map gL import
 
 nmap o insert_below
 nmap O insert_above

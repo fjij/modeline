@@ -23,7 +23,7 @@ use vimui::page::{self, Asking};
 use vimui::draw::Live;
 use vimui::rows::{center, find, reveal, search, Cursor, Motion};
 use vimui::tabs::{Strip, Tabs};
-use vimui::web::{listen, load_item, measure_baseline, open_url, save_item};
+use vimui::web::{listen, load_item, measure_baseline, move_data, open_url, save_item};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 use web_sys::{CanvasRenderingContext2d, Event, HtmlCanvasElement, HtmlElement, HtmlImageElement, KeyboardEvent, MouseEvent, WheelEvent};
@@ -794,6 +794,8 @@ impl App {
             }
             Action::Command => self.open_cmd(""),
             Action::Help => self.open_help(),
+            Action::Export => move_data("exportData", "jira"),
+            Action::Import => move_data("importData", "jira"),
             Action::Search => self.open_search(),
             Action::SearchNext => self.find(true, n),
             Action::SearchPrev => self.find(false, n),

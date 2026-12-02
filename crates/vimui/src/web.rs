@@ -56,6 +56,15 @@ pub fn install() -> bool {
     show.call0(&offer).is_ok()
 }
 
+/// Asks the page's data.js to save what the app keeps in the browser to a file (`exportData`), or to load it
+/// back from one (`importData`).
+pub fn move_data(ask: &str, app: &str) {
+    let window: JsValue = web_sys::window().unwrap().into();
+    if let Ok(ask) = js_sys::Reflect::get(&window, &ask.into()).and_then(|ask| ask.dyn_into::<js_sys::Function>()) {
+        let _ = ask.call1(&window, &app.into());
+    }
+}
+
 pub fn storage() -> Option<Storage> {
     web_sys::window()?.local_storage().ok().flatten()
 }

@@ -60,6 +60,8 @@ pub enum Action {
     Command,
     Help,
     Install,
+    Export,
+    Import,
     Search,
     SearchNext,
     SearchPrev,
@@ -225,6 +227,8 @@ pub const COMMANDS: &[Command] = &[
     c(Action::Command, "command", "list and run commands").keyed(),
     c(Action::Help, "help", "list keys"),
     c(Action::Install, "install", "install as an app"),
+    c(Action::Export, "export", "save your data to a file"),
+    c(Action::Import, "import", "load your data from a file"),
 ];
 
 /// The command called `name`, or that answers to it.

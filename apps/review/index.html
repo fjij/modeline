@@ -16,6 +16,7 @@
   <link data-trunk rel="copy-file" href="icon-maskable-512.png">
   <link data-trunk rel="copy-file" href="../../crates/vimui/sw.js">
   <link data-trunk rel="copy-file" href="../../crates/vimui/install.js">
+  <link data-trunk rel="copy-file" href="../../crates/vimui/data.js">
   <script>
     // The browser's offer to install the app, kept for the install command to show.
     addEventListener('beforeinstallprompt', (offer) => { offer.preventDefault(); window.installPrompt = offer; });
@@ -24,6 +25,7 @@
     if ('serviceWorker' in navigator && location.pathname.split('/').length > 2) navigator.serviceWorker.register('sw.js');
   </script>
   <script src="install.js"></script>
+  <script src="data.js"></script>
 </head>
 <body>
   <canvas id="view" tabindex="0"></canvas>

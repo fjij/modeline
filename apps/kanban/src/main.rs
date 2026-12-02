@@ -277,6 +277,8 @@ impl App {
             Action::Help => self.help = !self.help,
             Action::Install if !install() => self.notice = "This browser has no install to offer",
             Action::Install => {}
+            Action::Export => move_data("exportData"),
+            Action::Import => move_data("importData"),
             Action::EditKeymap => self.open_keymap(),
             Action::Undo => (0..n).for_each(|_| self.time_travel(History::undo)),
             Action::Redo => (0..n).for_each(|_| self.time_travel(History::redo)),
@@ -896,6 +898,15 @@ fn measure_baseline(document: &web_sys::Document) -> f64 {
     let baseline = marker.get_bounding_client_rect().bottom() - line.get_bounding_client_rect().top();
     line.remove();
     baseline
+}
+
+/// Asks the page's data.js to save the board and keymap to a file (`exportData`), or to load them back from
+/// one (`importData`).
+fn move_data(ask: &str) {
+    let window: JsValue = web_sys::window().unwrap().into();
+    if let Ok(ask) = js_sys::Reflect::get(&window, &ask.into()).and_then(|ask| ask.dyn_into::<js_sys::Function>()) {
+        let _ = ask.call1(&window, &"kanban".into());
+    }
 }
 
 /// Shows the browser's offer to install the app, which the page keeps when the browser makes one. False when
