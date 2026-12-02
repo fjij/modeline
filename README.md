@@ -23,7 +23,7 @@ What they share:
 - https://fjij.github.io/vimui/kanban/ is the kanban app.
 
 Each installs as an app of its own from there, and then opens without a network: use the browser's install
-button, `:install` in the review app or `gA` in the kanban app. `pages/icons.py` draws their icons.
+button, or type `:install` in the app. `pages/icons.py` draws their icons.
 
 `.github/workflows/pages.yml` publishes both from `main`, with `pages/build.sh`.
 

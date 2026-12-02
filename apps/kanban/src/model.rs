@@ -224,6 +224,16 @@ mod tests {
     }
 
     #[test]
+    fn a_saved_board_loads_and_saves_the_same() {
+        // As boards have been saved in the browser all along: ids aren't kept.
+        let saved = r#"{"columns":[{"title":"Todo","tasks":[{"title":"Write it"},{"title":"Ship \"it\""}]},{"title":"Done","tasks":[]}]}"#;
+        let board: Board = serde_json::from_str(saved).unwrap();
+        assert_eq!(board.columns.iter().map(|c| c.title.as_str()).collect::<Vec<_>>(), ["Todo", "Done"]);
+        assert_eq!(titles(&board), [vec!["Write it", "Ship \"it\""], vec![]]);
+        assert_eq!(serde_json::to_string(&board).unwrap(), saved);
+    }
+
+    #[test]
     fn paste_column_before() {
         let mut b = board(&[&["a"], &["b"]]);
         let clip = b.copy(&Target::Column(1));

@@ -1,32 +1,59 @@
 //! Imperative shell: DOM events in, board changes and canvas draws out.
 
 mod anim;
+mod commands;
 mod keymap;
 mod layout;
+mod menu;
 mod model;
 mod nav;
+mod rc;
 mod render;
+mod ui;
 
 use std::cell::RefCell;
 
 use wasm_bindgen::prelude::*;
-use web_sys::{
-    CanvasRenderingContext2d, Element, Event, EventTarget, HtmlCanvasElement, HtmlElement, HtmlTextAreaElement,
-    KeyboardEvent, MouseEvent, PointerEvent, Storage, WheelEvent,
-};
+use web_sys::{CanvasRenderingContext2d, Event, HtmlCanvasElement, HtmlElement, HtmlTextAreaElement, KeyboardEvent, MouseEvent, PointerEvent, WheelEvent};
 
 use anim::Anim;
-use keymap::{Action, Keymap, Mode};
-use vimkeys::{Fed, History, Typed};
-use layout::{Hit, Layout, Rect, FONT, GAP, LINE_H, ROW_H};
+use commands::{Action, Takes};
+use keymap::{Keymap, Mode};
+use layout::{Hit, Layout, Rect, FONT, GAP, LINE_H};
 use model::{Board, Clip, Item, Target};
 use render::{Dragged, Scene, Theme};
+use vimkeys::{Fed, History, Typed};
+use vimui::page::{self, Asking};
+use vimui::web::{install, listen, load_item, move_data, save_item};
 
 const BOARD_KEY: &str = "kanban.board";
-const KEYMAP_KEY: &str = "kanban.keymap";
+const RC_KEY: &str = "kanban.rc";
+/// Where the keymap was kept before there was a config.
+const OLD_KEYMAP_KEY: &str = "kanban.keymap";
+/// How tall the header over the canvas is.
+const HEADER_H: f64 = 44.0;
 const DRAG_THRESHOLD: f64 = 4.0;
 /// How long to wait for the next key when a sequence is also a prefix of a longer one (vim's timeoutlen).
 const SEQUENCE_TIMEOUT_MS: i32 = 1000;
+
+/// Reads a config, and the keymap it makes: its bindings on top of the ones its keys come with.
+fn read_rc(text: &str) -> Result<(rc::Rc, Keymap), String> {
+    let rc = rc::parse(text, keymap::check)?;
+    let keymap = keymap::parse(&format!("{}\n{}", if rc.standard { keymap::STANDARD } else { keymap::DEFAULT }, rc.maps.join("\n")))?;
+    Ok((rc, keymap))
+}
+
+/// The config to start with when none is saved: the usual one, with what a keymap saved before there was a
+/// config changed kept under it. That one is saved, so the keymap is read once.
+fn first_rc() -> String {
+    let carried = load_item(OLD_KEYMAP_KEY).map(|old| rc::carried(&old, keymap::DEFAULT, keymap::check)).unwrap_or_default();
+    if carried.is_empty() {
+        return rc::DEFAULT.to_string();
+    }
+    let text = format!("{}\n\" From the keymap you had:\n{}\n", rc::DEFAULT.trim_end(), carried.join("\n"));
+    save_item(RC_KEY, &text);
+    text
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Edit {
@@ -35,7 +62,6 @@ enum Edit {
     /// Column and insertion index.
     NewTask(usize, usize),
     Rename(Item),
-    Search,
 }
 
 /// Where the caret starts when the editor opens.
@@ -58,16 +84,25 @@ struct Drag {
 struct App {
     canvas: HtmlCanvasElement,
     ctx: CanvasRenderingContext2d,
+    /// Where a task's or a column's title is typed, over the board.
     input: HtmlTextAreaElement,
-    keymap_panel: HtmlElement,
-    keymap_text: HtmlTextAreaElement,
-    keymap_error: Element,
+    cmd: page::CommandLine,
+    menu: page::Menu<Action>,
+    header: page::Header,
+    panel: page::Panel,
     /// Animation-frame callback that runs `App::tick`.
     tick: js_sys::Function,
     /// Timer callback that runs `App::sequence_timeout`.
     timeout: js_sys::Function,
     timeout_id: Option<i32>,
-    theme: &'static Theme,
+    /// Your config, as text, and what it comes to.
+    rc: String,
+    standard: bool,
+    theme: Theme,
+    theme_name: String,
+    colors: Vec<(String, String)>,
+    /// How much bigger than usual everything is drawn, from the config's font size.
+    scale: f64,
     board: Board,
     history: History<Board>,
     keymap: Keymap,
@@ -89,12 +124,13 @@ struct App {
     dpr: f64,
     scroll: (f64, f64),
     hover: Option<Hit>,
+    /// What the canvas says when the mouse rests on it.
+    hint: String,
     selected: Option<Item>,
     /// Visual mode's fixed end: a task index in the cursor's column.
     anchor: Option<usize>,
-    help: bool,
     /// Something to tell the user, until the next thing they do.
-    notice: &'static str,
+    message: String,
     drag: Option<Drag>,
     pan: Option<(f64, f64)>,
     editing: Option<Edit>,
@@ -120,15 +156,15 @@ fn main() {
     console_error_panic_hook::set_once();
     let window = web_sys::window().unwrap();
     let document = window.document().unwrap();
+    page::mount(&document);
     let element = |id: &str| document.get_element_by_id(id).unwrap();
-    let canvas: HtmlCanvasElement = element("board").dyn_into().unwrap();
-    let input: HtmlTextAreaElement = element("editor").dyn_into().unwrap();
-    let keymap_panel: HtmlElement = element("keymap").dyn_into().unwrap();
-    let keymap_text: HtmlTextAreaElement = element("keymap-text").dyn_into().unwrap();
-    let keymap_error = element("keymap-error");
+    let canvas: HtmlCanvasElement = element("view").dyn_into().unwrap();
+    let input: HtmlTextAreaElement = element("card-editor").dyn_into().unwrap();
+    let cmd = page::CommandLine::new(&document);
+    let menu: HtmlElement = element("menu").dyn_into().unwrap();
+    let header = page::Header::new(&document);
+    let panel = page::Panel::new(&document);
     let ctx: CanvasRenderingContext2d = canvas.get_context("2d").unwrap().unwrap().dyn_into().unwrap();
-    render::set_baseline(measure_baseline(&document));
-    let dark = window.match_media("(prefers-color-scheme: dark)").ok().flatten().is_some_and(|m| m.matches());
 
     listen(&canvas, "pointerdown", |e: PointerEvent| with_app(|app| app.pointer_down(&e)));
     listen(&canvas, "pointermove", |e: PointerEvent| with_app(|app| app.pointer_move(&e)));
@@ -138,6 +174,32 @@ fn main() {
     listen(&canvas, "wheel", |e: WheelEvent| with_app(|app| app.wheel(&e)));
     // Keep focus in the editor when clicking the canvas; pointer_down commits edits itself.
     listen(&canvas, "mousedown", |e: MouseEvent| e.prevent_default());
+    listen(&canvas, "contextmenu", |e: MouseEvent| with_app(|app| app.open_menu(&e)));
+    listen(&menu, "mousedown", |e: MouseEvent| with_app(|app| app.pick_menu(&e)));
+    listen(&menu, "contextmenu", |e: MouseEvent| e.prevent_default());
+    listen(&header.bar, "mousedown", |e: MouseEvent| with_app(|app| app.press_button(&e)));
+    listen(&cmd.input, "keydown", |e: KeyboardEvent| with_app(|app| app.cmd_key(&e)));
+    listen(&cmd.input, "input", |_: Event| {
+        with_app(|app| {
+            // A search's matches light up as you type, like vim's incsearch.
+            if !app.cmd.searching() {
+                app.cmd.completing = None;
+                app.show_matches();
+            }
+            app.draw();
+        })
+    });
+    listen(&cmd.input, "blur", |_: Event| {
+        with_app(|app| {
+            app.close_cmd();
+            app.draw();
+        })
+    });
+    listen(&cmd.list, "mousedown", |e: MouseEvent| with_app(|app| app.pick_match(&e)));
+    listen(&element("keymap-foot"), "click", |e: MouseEvent| with_app(|app| app.ask_panel(page::Panel::button(&e))));
+    listen(&panel.text, "keydown", |e: KeyboardEvent| with_app(|app| app.ask_panel(page::Panel::key(&e))));
+    listen(&panel.text, "input", |_: Event| with_app(|app| app.panel.paint(&rc::paint)));
+    listen(&panel.text, "scroll", |_: Event| with_app(|app| app.panel.scroll()));
     listen(&input, "keydown", |e: KeyboardEvent| with_app(|app| app.editor_key(&e)));
     listen(&input, "input", |_: Event| with_app(|app| app.draw()));
     listen(&input, "blur", |_: Event| {
@@ -147,7 +209,6 @@ fn main() {
             app.draw();
         })
     });
-    listen(&keymap_text, "keydown", |e: KeyboardEvent| with_app(|app| app.keymap_key(&e)));
     listen(&window, "keydown", |e: KeyboardEvent| with_app(|app| app.key(&e)));
     listen(&window, "resize", |_: Event| {
         with_app(|app| {
@@ -163,24 +224,39 @@ fn main() {
         function
     };
 
+    // The system changing between light and dark changes a theme that follows it.
+    vimui::web::on_scheme_change(|_| {
+        with_app(|app| {
+            app.retheme();
+            app.draw();
+        })
+    });
+
     let board = load_board().unwrap_or_default();
-    let keymap = load_item(KEYMAP_KEY)
-        .and_then(|text| keymap::parse(&text).ok())
-        .unwrap_or_else(|| keymap::parse(keymap::DEFAULT).unwrap());
+    let text = load_item(RC_KEY).unwrap_or_else(first_rc);
+    // A config that no longer reads gives way to the usual one, and stays saved to be fixed.
+    let (config, keymap) = read_rc(&text).unwrap_or_else(|_| read_rc(rc::DEFAULT).unwrap());
     let mut app = App {
         canvas,
         ctx,
         input,
-        keymap_panel,
-        keymap_text,
-        keymap_error,
+        cmd,
+        menu: page::Menu::new(menu),
+        header,
+        panel,
         tick: callback(App::tick),
         timeout: callback(App::sequence_timeout),
         timeout_id: None,
-        theme: if dark { &render::DARK } else { &render::LIGHT },
+        rc: text,
+        standard: false,
+        theme: Theme::of(&vimui::theme::LIGHT),
+        theme_name: String::new(),
+        colors: Vec::new(),
+        scale: 1.0,
         history: History::new(board.clone()),
         board,
-        keymap,
+        // Until the config is applied, just below.
+        keymap: keymap::parse(keymap::DEFAULT).unwrap(),
         typed: Typed::default(),
         clip: None,
         last_change: None,
@@ -194,18 +270,17 @@ fn main() {
         dpr: 1.0,
         scroll: (0.0, 0.0),
         hover: None,
+        hint: String::new(),
         selected: None,
         anchor: None,
-        help: false,
-        notice: "",
+        message: String::new(),
         drag: None,
         pan: None,
         editing: None,
         ticking: false,
     };
-    app.relayout();
+    app.apply(config, keymap);
     app.shown = app.anim.step(&app.board, &app.layout, f64::INFINITY).0;
-    app.resize();
     app.draw();
     APP.with(|a| *a.borrow_mut() = Some(app));
 }
@@ -223,6 +298,7 @@ impl App {
         if self.editing.is_some() {
             return;
         }
+        self.menu.close();
         let Some(key) = keymap::event_key(&e.key(), e.ctrl_key(), e.alt_key(), e.meta_key(), e.shift_key()) else {
             return;
         };
@@ -272,17 +348,22 @@ impl App {
 
     fn run(&mut self, action: Action, count: Option<usize>) {
         let n = count.unwrap_or(1);
-        self.notice = "";
+        self.message.clear();
+        let command = commands::of(action);
         match action {
-            Action::Help => self.help = !self.help,
-            Action::Install if !install() => self.notice = "This browser has no install to offer",
+            Action::Command => self.open_cmd(""),
+            Action::Help => self.open_help(),
+            Action::Config => self.panel.open("Config", &self.rc, &rc::paint),
+            Action::Install if !install() => self.message = "This browser has no install to offer".into(),
             Action::Install => {}
-            Action::Export => move_data("exportData"),
-            Action::Import => move_data("importData"),
-            Action::EditKeymap => self.open_keymap(),
+            Action::Export => move_data("exportData", "kanban"),
+            Action::Import => move_data("importData", "kanban"),
+            // A command that needs something said after it asks for it on the command line.
+            Action::Font | Action::MonoFont => self.open_cmd(&format!("{} ", command.name)),
+            _ if command.takes == Takes::Asks => self.open_cmd(&format!("{} ", command.name)),
             Action::Undo => (0..n).for_each(|_| self.time_travel(History::undo)),
             Action::Redo => (0..n).for_each(|_| self.time_travel(History::redo)),
-            Action::Search => self.start_edit(Edit::Search, Caret::All),
+            Action::Search => self.cmd.open(Asking::Search, ""),
             Action::SearchNext => self.find(true, n),
             Action::SearchPrev => self.find(false, n),
             Action::Repeat => {
@@ -310,6 +391,60 @@ impl App {
                     }
                 }
             },
+        }
+    }
+
+    /// Runs a line typed on the command line.
+    fn command(&mut self, line: &str) {
+        let name = line.split_whitespace().next().unwrap_or_default();
+        match commands::split(line) {
+            None if name.is_empty() => {}
+            None => self.message = format!("Not a command: {name}"),
+            Some((command, Some(arg))) if !arg.is_empty() => self.say(command.action, arg),
+            // With nothing after its name, a command does what its key does.
+            Some((command, _)) => self.run(command.action, None),
+        }
+    }
+
+    /// Runs a command with `arg`, the text typed after its name.
+    fn say(&mut self, action: Action, arg: &str) {
+        let name = commands::of(action).name;
+        self.message.clear();
+        match action {
+            Action::InsertBelow | Action::InsertAbove | Action::NewColumnAfter | Action::NewColumnBefore => match self.place(action) {
+                Some(edit) => self.apply_edit(edit, arg.to_string()),
+                None => self.message = "Add a column first".into(),
+            },
+            Action::Rename => match self.selected.filter(|item| !nav::is_add(&self.board, *item)) {
+                Some(item) => self.apply_edit(Edit::Rename(item), arg.to_string()),
+                None => self.message = "Nothing to rename".into(),
+            },
+            Action::Search => {
+                self.search = Some(arg.to_string());
+                self.find(true, 1);
+            }
+            // What a config can hold is kept in yours.
+            _ if matches!(action, Action::Keys | Action::Theme | Action::Color | Action::Font | Action::MonoFont | Action::FontSize) || name.ends_with("map") => self.configure(&format!("{name} {arg}")),
+            _ => match arg.parse::<usize>() {
+                Ok(n) => self.run(action, Some(n)),
+                Err(_) => self.message = format!("{name} takes a count, not `{arg}`"),
+            },
+        }
+    }
+
+    /// Where a task or column that `action` makes goes when it's given its title outright: beside the cursor,
+    /// or with no cursor, at the end of the first column or of the board.
+    fn place(&self, action: Action) -> Option<Edit> {
+        let cols = self.board.columns.len();
+        let column = matches!(action, Action::NewColumnAfter | Action::NewColumnBefore);
+        let after = usize::from(matches!(action, Action::InsertBelow | Action::NewColumnAfter));
+        match self.selected {
+            Some(cursor) if column => Some(Edit::NewColumn((nav::column(cursor) + after).min(cols))),
+            None if column => Some(Edit::NewColumn(cols)),
+            Some(Item::Task(c, i)) => Some(Edit::NewTask(c, (i + after).min(self.board.columns[c].tasks.len()))),
+            Some(Item::Column(c)) if c < cols => Some(Edit::NewTask(c, 0)),
+            None if cols > 0 => Some(Edit::NewTask(0, self.board.columns[0].tasks.len())),
+            _ => None,
         }
     }
 
@@ -441,48 +576,6 @@ impl App {
         }
     }
 
-    fn open_keymap(&mut self) {
-        self.keymap_text.set_value(&load_item(KEYMAP_KEY).unwrap_or_else(|| keymap::DEFAULT.into()));
-        self.keymap_error.set_text_content(None);
-        let _ = self.keymap_panel.style().set_property("display", "flex");
-        let _ = self.keymap_text.focus();
-    }
-
-    fn close_keymap(&mut self) {
-        let _ = self.keymap_panel.style().set_property("display", "none");
-    }
-
-    fn keymap_key(&mut self, e: &KeyboardEvent) {
-        // Typing in the keymap must not trigger board shortcuts.
-        e.stop_propagation();
-        match e.key().as_str() {
-            "Escape" => self.close_keymap(),
-            "Enter" if e.ctrl_key() || e.meta_key() => {
-                e.prevent_default();
-                self.save_keymap();
-            }
-            _ => {}
-        }
-    }
-
-    fn save_keymap(&mut self) {
-        let text = self.keymap_text.value();
-        let custom = !text.trim().is_empty();
-        match keymap::parse(if custom { &text } else { keymap::DEFAULT }) {
-            Ok(map) => {
-                if custom {
-                    save_item(KEYMAP_KEY, &text);
-                } else if let Some(s) = storage() {
-                    let _ = s.remove_item(KEYMAP_KEY);
-                }
-                self.keymap = map;
-                self.close_keymap();
-                self.draw();
-            }
-            Err(err) => self.keymap_error.set_text_content(Some(&err)),
-        }
-    }
-
     fn pointer_down(&mut self, e: &PointerEvent) {
         if e.button() != 0 {
             return;
@@ -494,8 +587,10 @@ impl App {
             self.draw();
             return;
         }
+        self.menu.close();
+        self.close_cmd();
         self.anchor = None;
-        let screen = screen_point(e);
+        let screen = self.point(e);
         match layout::hit(&self.layout, self.to_board(screen)) {
             Some(Hit::Task(c, i)) => self.start_drag(Item::Task(c, i), self.layout.columns[c].tasks[i].rect, e),
             Some(Hit::ColumnHeader(c)) => self.start_drag(Item::Column(c), self.layout.columns[c].rect, e),
@@ -513,7 +608,7 @@ impl App {
     }
 
     fn start_drag(&mut self, item: Item, r: Rect, e: &PointerEvent) {
-        let screen = screen_point(e);
+        let screen = self.point(e);
         let p = self.to_board(screen);
         self.selected = Some(item);
         self.drag = Some(Drag { item, grab: (p.0 - r.x, p.1 - r.y), start: screen, pos: screen, active: false });
@@ -521,7 +616,7 @@ impl App {
     }
 
     fn pointer_move(&mut self, e: &PointerEvent) {
-        let screen = screen_point(e);
+        let screen = self.point(e);
         if let Some(last) = self.pan {
             self.scroll.0 -= screen.0 - last.0;
             self.scroll.1 -= screen.1 - last.1;
@@ -535,6 +630,7 @@ impl App {
             }
         } else {
             self.hover = layout::hit(&self.layout, self.to_board(screen));
+            self.set_hint();
         }
         self.draw();
     }
@@ -592,7 +688,7 @@ impl App {
     }
 
     fn double_click(&mut self, e: &MouseEvent) {
-        match layout::hit(&self.layout, self.to_board(screen_point(e))) {
+        match layout::hit(&self.layout, self.to_board(self.point(e))) {
             Some(Hit::Task(c, i)) => self.start_edit(Edit::Rename(Item::Task(c, i)), Caret::All),
             Some(Hit::ColumnHeader(c)) => self.start_edit(Edit::Rename(Item::Column(c)), Caret::All),
             _ => return,
@@ -621,11 +717,9 @@ impl App {
                 self.commit_edit();
                 self.close_edit();
             }
-            // Like vim, Esc keeps what you typed. Only a search is cancelled, as on vim's command line.
+            // Like vim, Esc keeps what you typed.
             "Escape" => {
-                if self.editing != Some(Edit::Search) {
-                    self.commit_edit();
-                }
+                self.commit_edit();
                 self.close_edit();
             }
             _ => return,
@@ -637,7 +731,6 @@ impl App {
         let (value, placeholder) = match edit {
             Edit::NewColumn(_) => (String::new(), "Column name"),
             Edit::NewTask(..) => (String::new(), "Task title"),
-            Edit::Search => (String::new(), "Search"),
             Edit::Rename(Item::Column(c)) => (self.board.columns[c].title.clone(), ""),
             Edit::Rename(Item::Task(c, i)) => (self.board.columns[c].tasks[i].title.clone(), ""),
         };
@@ -667,15 +760,14 @@ impl App {
     fn commit_edit(&mut self) {
         let Some(edit) = self.editing else { return };
         let text = self.input.value().replace('\n', " ").trim().to_string();
-        if text.is_empty() {
-            return;
+        if !text.is_empty() {
+            self.apply_edit(edit, text);
         }
+    }
+
+    /// Makes or renames what `edit` says, with the title `text`, and puts the cursor on it.
+    fn apply_edit(&mut self, edit: Edit, text: String) {
         let item = match edit {
-            Edit::Search => {
-                self.search = Some(text);
-                self.find(true, 1);
-                return;
-            }
             Edit::NewColumn(at) => {
                 self.board.insert_column(at, text);
                 Item::Column(at)
@@ -739,7 +831,7 @@ impl App {
         };
         let ctx = &self.ctx;
         let measure = |font: &str, text: &str| {
-            ctx.set_font(font);
+            ctx.set_font(&vimui::draw::css(font));
             ctx.measure_text(text).map_or(0.0, |m| m.width())
         };
         self.layout = layout::layout(&self.board, gap, &measure);
@@ -749,9 +841,10 @@ impl App {
 
     fn resize(&mut self) {
         self.dpr = web_sys::window().unwrap().device_pixel_ratio();
-        self.size = (self.canvas.client_width() as f64, self.canvas.client_height() as f64);
-        self.canvas.set_width((self.size.0 * self.dpr).round() as u32);
-        self.canvas.set_height((self.size.1 * self.dpr).round() as u32);
+        let (w, h) = (self.canvas.client_width() as f64, self.canvas.client_height() as f64);
+        self.size = (w / self.scale, h / self.scale);
+        self.canvas.set_width((w * self.dpr).round() as u32);
+        self.canvas.set_height((h * self.dpr).round() as u32);
         self.clamp_scroll();
     }
 
@@ -780,20 +873,16 @@ impl App {
             "{}{}{}",
             if visual.is_some() { "-- VISUAL --  " } else { "" },
             self.typed.shown(),
-            self.notice,
+            self.message,
         );
-        let help = self.help.then(|| self.keymap.help(self.mode(), keymap::ACTIONS));
         // While typing a search, highlight what it would find, like vim's incsearch.
-        let query = match self.editing {
-            Some(Edit::Search) => Some(self.input.value()),
-            _ => self.search.clone().filter(|_| self.highlight),
-        };
+        let query = if self.cmd.searching() { Some(self.cmd.value()) } else { self.search.clone().filter(|_| self.highlight) };
         // While editing, the editor is the only selection on screen.
         let scene = Scene {
             layout: &self.shown,
-            theme: self.theme,
+            theme: &self.theme,
             size: self.size,
-            dpr: self.dpr,
+            dpr: self.dpr * self.scale,
             scroll: self.scroll,
             hover: self.hover,
             selected: self.selected.filter(|_| self.editing.is_none()),
@@ -802,10 +891,10 @@ impl App {
             drop: self.drop_target(),
             ghosts: &self.anim.ghosts,
             query: query.as_deref(),
-            help: help.as_deref(),
             status: &status,
         };
         render::draw(&self.ctx, &scene);
+        self.fill_header();
         let _ = self.canvas.style().set_property("cursor", self.cursor());
         self.position_editor();
     }
@@ -826,11 +915,9 @@ impl App {
         let r = match edit {
             Edit::NewColumn(_) | Edit::NewTask(..) => self.layout.gap.unwrap_or_default(),
             Edit::Rename(item) => layout::item_rect(&self.layout, item),
-            // A command line at the bottom-left, like vim's.
-            Edit::Search => Rect { x: self.scroll.0 + GAP, y: self.scroll.1 + self.size.1 - ROW_H - GAP, w: 320.0, h: ROW_H },
         };
         let style = self.input.style();
-        for (prop, v) in [("left", r.x - self.scroll.0), ("top", r.y - self.scroll.1), ("width", r.w), ("height", r.h)] {
+        for (prop, v) in [("left", r.x - self.scroll.0), ("top", HEADER_H + r.y - self.scroll.1), ("width", r.w), ("height", r.h)] {
             let _ = style.set_property(prop, &format!("{v}px"));
         }
         // Grow to fit what's typed. scroll_height leaves out the 2px borders.
@@ -849,6 +936,58 @@ impl App {
 
     fn to_board(&self, (x, y): (f64, f64)) -> (f64, f64) {
         (x + self.scroll.0, y + self.scroll.1)
+    }
+
+    /// Where the mouse is on the canvas, in the units things are laid out in.
+    fn point(&self, e: &MouseEvent) -> (f64, f64) {
+        (e.offset_x() as f64 / self.scale, e.offset_y() as f64 / self.scale)
+    }
+
+    /// Keeps `command` in your config, and does what it says.
+    fn configure(&mut self, command: &str) {
+        let _ = self.set_config(rc::keep(&self.rc, command));
+    }
+
+    /// Makes `text` your config, if it reads, and does what it says. Returns what's wrong with it, if anything.
+    fn set_config(&mut self, text: String) -> Result<(), String> {
+        let (config, keymap) = read_rc(&text).inspect_err(|e| self.message = e.clone())?;
+        save_item(RC_KEY, &text);
+        self.rc = text;
+        self.apply(config, keymap);
+        Ok(())
+    }
+
+    /// Does what a config says.
+    fn apply(&mut self, config: rc::Rc, keymap: Keymap) {
+        self.keymap = keymap;
+        self.standard = config.standard;
+        (self.theme_name, self.colors) = (config.theme, config.colors);
+        self.retheme();
+        self.set_fonts(&config.font, &config.mono_font, config.font_size);
+        self.label_buttons();
+    }
+
+    /// Takes the config's theme's colours, for the board and for the page around it.
+    fn retheme(&mut self) {
+        let named = vimui::theme::named(&self.theme_name, vimui::web::system_dark()).unwrap_or(vimui::theme::LIGHT);
+        let theme = vimui::theme::with(named, &self.colors);
+        vimui::web::apply_theme(&theme);
+        self.theme = Theme::of(&theme);
+    }
+
+    /// Draws text in the config's fonts and at its size from here on. The page's own text follows through
+    /// CSS variables.
+    fn set_fonts(&mut self, font: &str, mono_font: &str, size: f64) {
+        let (ui, mono) = vimui::draw::set_families(font, mono_font);
+        self.scale = size / rc::FONT_SIZE;
+        let document = web_sys::window().unwrap().document().unwrap();
+        let root: HtmlElement = document.document_element().unwrap().dyn_into().unwrap();
+        for (name, value) in [("--ui-font", ui), ("--mono-font", mono), ("--scale", self.scale.to_string())] {
+            let _ = root.style().set_property(name, &value);
+        }
+        render::set_baseline(measure_baseline(&document));
+        self.resize();
+        self.relayout();
     }
 }
 
@@ -876,21 +1015,11 @@ fn scroll_to_fit(scroll: f64, view: f64, start: f64, len: f64) -> f64 {
     }
 }
 
-fn screen_point(e: &MouseEvent) -> (f64, f64) {
-    (e.client_x() as f64, e.client_y() as f64)
-}
-
-fn listen<E: JsCast + 'static>(target: &EventTarget, name: &str, mut f: impl FnMut(E) + 'static) {
-    let cb = Closure::<dyn FnMut(Event)>::new(move |e: Event| f(e.unchecked_into()));
-    target.add_event_listener_with_callback(name, cb.as_ref().unchecked_ref()).unwrap();
-    cb.forget();
-}
-
 /// Where the browser puts the text baseline in a `LINE_H`-tall line of the board's font.
 /// An empty inline-block's bottom sits on the baseline.
 fn measure_baseline(document: &web_sys::Document) -> f64 {
     let line = document.create_element("div").unwrap();
-    let _ = line.set_attribute("style", &format!("position: fixed; visibility: hidden; font: {FONT}; line-height: {LINE_H}px"));
+    let _ = line.set_attribute("style", &format!("position: fixed; visibility: hidden; font: {}; line-height: {LINE_H}px", vimui::draw::css(FONT)));
     line.set_inner_html("<span style=\"display: inline-block\"></span>x");
     let body = document.body().unwrap();
     let _ = body.append_child(&line);
@@ -898,41 +1027,6 @@ fn measure_baseline(document: &web_sys::Document) -> f64 {
     let baseline = marker.get_bounding_client_rect().bottom() - line.get_bounding_client_rect().top();
     line.remove();
     baseline
-}
-
-/// Asks the page's data.js to save the board and keymap to a file (`exportData`), or to load them back from
-/// one (`importData`).
-fn move_data(ask: &str) {
-    let window: JsValue = web_sys::window().unwrap().into();
-    if let Ok(ask) = js_sys::Reflect::get(&window, &ask.into()).and_then(|ask| ask.dyn_into::<js_sys::Function>()) {
-        let _ = ask.call1(&window, &"kanban".into());
-    }
-}
-
-/// Shows the browser's offer to install the app, which the page keeps when the browser makes one. False when
-/// there's none to show: the browser makes none, or the app is installed already.
-fn install() -> bool {
-    let window: JsValue = web_sys::window().unwrap().into();
-    let name = JsValue::from_str("installPrompt");
-    let Ok(offer) = js_sys::Reflect::get(&window, &name) else { return false };
-    let Ok(show) = js_sys::Reflect::get(&offer, &"prompt".into()).and_then(|show| show.dyn_into::<js_sys::Function>()) else { return false };
-    // An offer can be shown once.
-    let _ = js_sys::Reflect::set(&window, &name, &JsValue::UNDEFINED);
-    show.call0(&offer).is_ok()
-}
-
-fn storage() -> Option<Storage> {
-    web_sys::window()?.local_storage().ok().flatten()
-}
-
-fn load_item(key: &str) -> Option<String> {
-    storage()?.get_item(key).ok()?
-}
-
-fn save_item(key: &str, value: &str) {
-    if let Some(s) = storage() {
-        let _ = s.set_item(key, value);
-    }
 }
 
 fn load_board() -> Option<Board> {

@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use crate::keymap::Action;
+use crate::commands::Action;
 use crate::model::{Board, Item, Target};
 
 pub fn column(item: Item) -> usize {

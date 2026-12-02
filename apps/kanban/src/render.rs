@@ -11,44 +11,40 @@ use crate::layout::{
 };
 use crate::model::Item;
 use crate::nav;
+use vimui::draw::css;
+use vimui::theme::mix;
 
+/// The board's colours, from a theme: the cards stand out from their column, and the column from the board.
 pub struct Theme {
     pub bg: &'static str,
     pub column: &'static str,
-    pub card: &'static str,
+    pub card: String,
     pub text: &'static str,
     pub muted: &'static str,
     pub accent: &'static str,
-    pub hover: &'static str,
+    pub hover: String,
     /// Fill for the cursor in visual mode.
     pub selection: &'static str,
     /// Fill behind search matches.
     pub search: &'static str,
 }
 
-pub const LIGHT: Theme = Theme {
-    bg: "#f4f4f5",
-    column: "#e4e4e7",
-    card: "#ffffff",
-    text: "#18181b",
-    muted: "#71717a",
-    accent: "#3b82f6",
-    hover: "#d4d4d8",
-    selection: "#dbeafe",
-    search: "#fde68a",
-};
-
-pub const DARK: Theme = Theme {
-    bg: "#0f0f11",
-    column: "#1b1b1f",
-    card: "#27272a",
-    text: "#e4e4e7",
-    muted: "#a1a1aa",
-    accent: "#60a5fa",
-    hover: "#3f3f46",
-    selection: "#1e3a5f",
-    search: "#854d0e",
-};
+impl Theme {
+    pub fn of(t: &vimui::theme::Theme) -> Theme {
+        Theme {
+            bg: t.bg,
+            column: t.surface,
+            // On a light theme a card is the board's colour. On a dark one that would sink it into its column.
+            card: if t.dark { mix(t.surface, t.text, 0.08) } else { t.bg.to_string() },
+            text: t.text,
+            muted: t.muted,
+            accent: t.accent,
+            hover: mix(t.surface, t.text, 0.12),
+            selection: t.selection,
+            search: t.search,
+        }
+    }
+}
 
 #[derive(Clone, Copy)]
 pub struct Dragged {
@@ -73,8 +69,6 @@ pub struct Scene<'a> {
     pub ghosts: &'a [Ghost],
     /// Search text to highlight in tasks.
     pub query: Option<&'a str>,
-    /// (keys, description) rows, when the help panel is open.
-    pub help: Option<&'a [(String, &'static str)]>,
     /// Bottom-left status line: mode, count and keys typed so far.
     pub status: &'a str,
 }
@@ -109,8 +103,8 @@ pub fn draw(ctx: &Ctx, s: &Scene) {
     }
 
     let add = s.layout.add_column;
-    ctx.set_font(FONT);
-    fill_rounded(ctx, add, 10.0, if s.hover == Some(Hit::AddColumn) { t.hover } else { t.column });
+    ctx.set_font(&css(FONT));
+    fill_rounded(ctx, add, 10.0, if s.hover == Some(Hit::AddColumn) { &t.hover } else { t.column });
     label(ctx, "+ Add column", add, t.muted);
     if s.selected == Some(Item::Column(s.layout.columns.len())) {
         stroke_rounded(ctx, add, 10.0, t.accent);
@@ -133,7 +127,7 @@ pub fn draw(ctx: &Ctx, s: &Scene) {
     match s.dragged {
         Some(Dragged { item: Item::Task(c, i), at }) => {
             let task = &s.layout.columns[c].tasks[i];
-            ctx.set_font(FONT);
+            ctx.set_font(&css(FONT));
             set_shadow(ctx, true);
             draw_card(ctx, t, task, Rect { x: at.0, y: at.1, ..task.rect }, false, false, false, s.query);
             set_shadow(ctx, false);
@@ -149,12 +143,9 @@ pub fn draw(ctx: &Ctx, s: &Scene) {
         None => {}
     }
 
-    if let Some(rows) = s.help {
-        draw_help(ctx, s, rows);
-    }
     if !s.status.is_empty() {
         let _ = ctx.set_transform(s.dpr, 0.0, 0.0, s.dpr, 0.0, 0.0);
-        ctx.set_font(FONT);
+        ctx.set_font(&css(FONT));
         label(ctx, s.status, Rect { x: 0.0, y: s.size.1 - LINE_H - GAP, w: 0.0, h: LINE_H }, t.muted);
     }
 }
@@ -165,7 +156,7 @@ fn draw_column(ctx: &Ctx, s: &Scene, c: usize, col: &ColumnBox, alpha: f64) {
     ctx.set_global_alpha(alpha);
     fill_rounded(ctx, col.rect, 10.0, t.column);
 
-    ctx.set_font(BOLD_FONT);
+    ctx.set_font(&css(BOLD_FONT));
     label(ctx, &col.title, col.header, t.text);
     if s.selected == Some(Item::Column(c)) {
         stroke_rounded(ctx, col.rect, 10.0, t.accent);
@@ -176,7 +167,7 @@ fn draw_column(ctx: &Ctx, s: &Scene, c: usize, col: &ColumnBox, alpha: f64) {
 
     // In visual mode, one outline goes around the range and the cursor is highlighted instead.
     let visual = s.visual.as_ref().filter(|(vc, _)| *vc == c).map(|(_, r)| r);
-    ctx.set_font(FONT);
+    ctx.set_font(&css(FONT));
     for (i, task) in col.tasks.iter().enumerate() {
         if !s.visible(&task.rect) {
             continue;
@@ -198,7 +189,7 @@ fn draw_column(ctx: &Ctx, s: &Scene, c: usize, col: &ColumnBox, alpha: f64) {
     }
 
     if s.hover == Some(Hit::AddTask(c)) {
-        fill_rounded(ctx, col.add, 6.0, t.hover);
+        fill_rounded(ctx, col.add, 6.0, &t.hover);
     }
     label(ctx, "+ Add task", col.add, t.muted);
     if s.selected == Some(Item::Task(c, col.tasks.len())) {
@@ -211,15 +202,15 @@ fn draw_ghost(ctx: &Ctx, t: &Theme, ghost: &Ghost) {
     match ghost {
         Ghost::Task(task) => {
             ctx.set_global_alpha(task.alpha);
-            ctx.set_font(FONT);
+            ctx.set_font(&css(FONT));
             draw_card(ctx, t, task, task.rect, false, false, false, None);
         }
         Ghost::Column(col) => {
             ctx.set_global_alpha(col.alpha);
             fill_rounded(ctx, col.rect, 10.0, t.column);
-            ctx.set_font(BOLD_FONT);
+            ctx.set_font(&css(BOLD_FONT));
             label(ctx, &col.title, col.header, t.text);
-            ctx.set_font(FONT);
+            ctx.set_font(&css(FONT));
             for task in &col.tasks {
                 draw_card(ctx, t, task, task.rect, false, false, false, None);
             }
@@ -240,7 +231,7 @@ fn draw_card(
     highlighted: bool,
     query: Option<&str>,
 ) {
-    fill_rounded(ctx, r, 6.0, if highlighted { t.selection } else { t.card });
+    fill_rounded(ctx, r, 6.0, if highlighted { t.selection } else { &t.card });
     for (k, line) in task.lines.iter().enumerate() {
         let (x, top) = (r.x + CARD_PAD_X, r.y + CARD_PAD_Y + LINE_H * k as f64);
         // A match split across a line wrap isn't highlighted.
@@ -257,31 +248,6 @@ fn draw_card(
     }
     if hovered {
         draw_x(ctx, delete_rect(r), t.muted);
-    }
-}
-
-/// Drawn in screen coordinates, bottom-right. Wraps into more columns when it doesn't fit the height.
-fn draw_help(ctx: &Ctx, s: &Scene, rows: &[(String, &str)]) {
-    const HELP_COL_W: f64 = 300.0;
-    const DESC_X: f64 = 150.0;
-    let t = s.theme;
-    let _ = ctx.set_transform(s.dpr, 0.0, 0.0, s.dpr, 0.0, 0.0);
-    let per_col = (((s.size.1 - 2.0 * GAP - 2.0 * CARD_PAD_Y) / LINE_H).floor() as usize).max(1);
-    let cols = rows.len().div_ceil(per_col);
-    let h = rows.len().min(per_col) as f64 * LINE_H + 2.0 * CARD_PAD_Y;
-    let w = cols as f64 * HELP_COL_W;
-    let r = Rect { x: s.size.0 - w - GAP, y: s.size.1 - h - GAP, w, h };
-    set_shadow(ctx, true);
-    fill_rounded(ctx, r, 10.0, t.card);
-    set_shadow(ctx, false);
-    ctx.set_font(FONT);
-    for (k, (keys, what)) in rows.iter().enumerate() {
-        let x = r.x + (k / per_col) as f64 * HELP_COL_W + CARD_PAD_X;
-        let y = r.y + CARD_PAD_Y + LINE_H * (k % per_col) as f64;
-        ctx.set_fill_style_str(t.text);
-        fill_line(ctx, keys, x, y);
-        ctx.set_fill_style_str(t.muted);
-        fill_line(ctx, what, x + DESC_X, y);
     }
 }
 
