@@ -344,7 +344,7 @@ fn main() {
     console_error_panic_hook::set_once();
     let window = web_sys::window().unwrap();
     let document = window.document().unwrap();
-    page::mount(&document);
+    page::mount(&document, include_str!("../mark.svg"));
     let element = |id: &str| document.get_element_by_id(id).unwrap();
     let canvas: HtmlCanvasElement = element("view").dyn_into().unwrap();
     let cmd = page::CommandLine::new(&document);

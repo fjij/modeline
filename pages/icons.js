@@ -1,5 +1,5 @@
-// Draws the icons: a colon in the app's colour, then its letter. Writes each app's icon.svg, and the PNGs an
-// installed app needs. Needs playwright-core and Chromium, found the way the browser tests find them. Usage: node pages/icons.js
+// Draws the icons: a colon in the app's colour, then its letter. Writes each app's icon.svg, the PNGs an
+// installed app needs, and mark.svg: the same with no background, for inside a page. Needs playwright-core and Chromium, found the way the browser tests find them. Usage: node pages/icons.js
 const fs = require('fs');
 const path = require('path');
 const { chromium } = require('playwright-core');
@@ -20,9 +20,13 @@ const ICONS = [
   { dir: 'apps/jira', letter: 'j', colour: '#f5b83d' },
 ];
 
+const glyph = (ch, x, fill) => `<path transform="translate(${x} 344) scale(0.26)" fill="${fill}" d="${GLYPH[ch]}"/>`;
+
+// The colon and letter alone, cut close. The letter takes the colour of the text around it.
+const mark = ({ letter, colour }) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="150 148 264 250">${glyph(':', 100, colour)}${glyph(letter, 256, 'currentColor')}</svg>\n`;
+
 // `corner` rounds the background; a maskable icon has none, since the platform cuts its own shape out of it.
 function svg({ letter, colour }, corner = 112) {
-  const glyph = (ch, x, fill) => `<path transform="translate(${x} 344) scale(0.26)" fill="${fill}" d="${GLYPH[ch]}"/>`;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="${corner}" fill="#1f2330"/>${glyph(':', 100, colour)}${glyph(letter, 256, '#e7e9ee')}</svg>\n`;
 }
 
@@ -38,6 +42,7 @@ function svg({ letter, colour }, corner = 112) {
   for (const icon of ICONS) {
     const dir = path.join(root, icon.dir);
     fs.writeFileSync(path.join(dir, 'icon.svg'), svg(icon));
+    fs.writeFileSync(path.join(dir, 'mark.svg'), mark(icon));
     if (icon.pngs) {
       await png(path.join(dir, 'icon-192.png'), 192, svg(icon));
       await png(path.join(dir, 'icon-512.png'), 512, svg(icon));
