@@ -17,9 +17,13 @@ fn clicked(e: &MouseEvent, attribute: &str) -> Option<String> {
 }
 
 /// Puts the page's own elements after the app's in `document`: the header, the command line, the menu and
-/// the panel. Call it before looking any of them up.
+/// the panel. Call it before looking any of them up. The header shows the page's icon.
 pub fn mount(document: &Document) {
     let _ = document.body().unwrap().insert_adjacent_html("beforeend", include_str!("page.html"));
+    let icon = document.query_selector("link[rel=icon]").ok().flatten().and_then(|link| link.get_attribute("href"));
+    if let (Some(icon), Some(shown)) = (icon, document.get_element_by_id("bar-icon")) {
+        let _ = shown.set_attribute("src", &icon);
+    }
 }
 
 /// What the header shows.

@@ -71,6 +71,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg, Ca
   padding: 0 12px; background: var(--bg); border-bottom: 1px solid var(--border); user-select: none;
   font: 13px var(--ui-font); color: var(--text); white-space: nowrap;
 }
+/* The app's icon: the page's own. */
+#bar-icon { width: 22px; height: 22px; margin-right: 6px; }
 #bar-title { margin: 0 10px 0 8px; font-size: 15px; font-weight: 600; }
 #bar-summary { flex: 1; overflow: hidden; text-overflow: ellipsis; opacity: 0.6; }
 /* A faint ring, so a picture close to the background's colour still stands out from it. */
