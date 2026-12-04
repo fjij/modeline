@@ -14,11 +14,13 @@
     li { margin: 0.4rem 0; }
     h1, h2 { display: flex; align-items: center; gap: 0.3em; }
     h1 svg, h2 svg { height: 1.2em; }
+    /* "line", apart from "mode": the mark's purple, darker where the page is light. */
+    @media (prefers-color-scheme: light) { h1 .second { fill: #8a4fe0; } }
   </style>
 </head>
 <body>
   <h1 data-mark="mark.svg"></h1>
-  <p>Small web apps you drive from the keyboard, the way you drive vim.</p>
+  <p>From inbox to approved without touching the mouse.</p>
   <h2 data-mark="review/mark.svg"></h2>
   <p>Review GitHub pull requests.</p>
   <ul>

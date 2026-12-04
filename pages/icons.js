@@ -23,9 +23,10 @@ const GLYPH = {
   d: 'M403 0L403-91L396-91Q375-44 339-16Q302 12 242 12Q198 12 162-4Q125-21 99-54Q73-88 59-139Q45-190 45-258Q45-394 99-461Q153-528 242-528Q302-528 339-500Q375-472 396-425L403-425L403-740L531-740L531 0L403 0M296-90Q318-90 338-95Q357-101 372-111Q386-122 395-138Q403-155 403-177L403-339Q403-361 395-377Q386-394 372-404Q357-415 338-420Q318-426 296-426Q240-426 210-392Q179-358 179-299L179-217Q179-158 210-124Q240-90 296-90',
   l: 'M72 0L72-101L236-101L236-639L72-639L72-740L364-740L364-101L529-101L529 0',
 };
-// Where each icon goes, the name it starts and its colour. Only installable apps get PNGs.
+// Where each icon goes, the name it starts and its colour. A name that could be misread is split in two:
+// its letters from `split` on take the colour too, as class "second" for a page to restyle. Only installable apps get PNGs.
 const ICONS = [
-  { dir: 'pages', name: 'modeline', colour: '#c59cff' },
+  { dir: 'pages', name: 'modeline', colour: '#c59cff', split: 4 },
   { dir: 'apps/review', name: 'review', colour: '#3ecf6e', pngs: true },
   { dir: 'apps/kanban', name: 'kanban', colour: '#5ea2ff', pngs: true },
   { dir: 'apps/jira', name: 'jira', colour: '#f5b83d' },
@@ -34,8 +35,8 @@ const ICONS = [
 const glyph = (ch, x, fill) => `<path transform="translate(${x} 344) scale(0.26)" fill="${fill}" d="${GLYPH[ch]}"/>`;
 
 // The colon and the whole name, cut close. The name takes the colour of the text around it.
-const mark = ({ name, colour }) => {
-  const letters = [...name].map((ch, i) => glyph(ch, 256 + 156 * i, 'currentColor')).join('');
+const mark = ({ name, colour, split = name.length }) => {
+  const letters = [...name].map((ch, i) => glyph(ch, 256 + 156 * i, i < split ? 'currentColor' : `${colour}" class="second`)).join('');
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="150 148 ${108 + 156 * name.length} 250" role="img" aria-label="${name}">${glyph(':', 100, colour)}${letters}</svg>\n`;
 };
 
