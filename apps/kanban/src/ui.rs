@@ -254,7 +254,7 @@ impl App {
         let able = [("undo", self.history.can_undo()), ("redo", self.history.can_redo())];
         // A board has nowhere to go back to, nothing to fetch and nothing to write: it's kept as you go.
         let hidden = [("back", true), ("refresh", true), ("save", true)];
-        self.header.fill(&page::Shows { title: "Kanban", summary: &summary, name: "", picture: "", able: &able, hidden: &hidden, busy: false });
+        self.header.fill(&page::Shows { title: "Board", summary: &summary, name: "", picture: "", able: &able, hidden: &hidden, busy: false });
     }
 
     pub(super) fn press_button(&mut self, e: &MouseEvent) {

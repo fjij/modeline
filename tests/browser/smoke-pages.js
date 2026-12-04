@@ -10,8 +10,8 @@ const { PORTS, serve, browse, finish } = require('./harness.js');
     const missing = [];
     page.on('response', (response) => { if (response.status() >= 400) missing.push(response.url()); });
     const links = await page.evaluate(() => [...document.querySelectorAll('a')].map((a) => a.getAttribute('href')));
-    const pictures = () => page.evaluate(() => [...document.querySelectorAll('h1 span, h2 span, #bar-mark')].map((mark) => mark.querySelectorAll('svg path').length === 2));
-    check('the front page shows the three marks', (await pictures()).join() === 'true,true,true', await pictures());
+    const pictures = () => page.evaluate(() => [...document.querySelectorAll('h1, h2, #bar-mark')].map((mark) => mark.querySelector('svg')?.getAttribute('aria-label')));
+    check('the front page shows the three names', (await pictures()).join() === 'modeline,review,kanban', await pictures());
     check('the front page links to both apps', links.includes('review/?demo') && links.includes('kanban/'), links);
     const browser = await page.context().newCDPSession(page);
     check('the front page itself has no manifest', (await browser.send('Page.getAppManifest')).url === '');
@@ -21,7 +21,7 @@ const { PORTS, serve, browse, finish } = require('./harness.js');
       await page.context().setOffline(false);
       await page.goto(site + address); await w(1500);
       check(`the ${app} app draws`, await drawn[app](), app === 'review' ? await text('bar-summary') : '');
-      check(`the ${app} app's header shows its mark`, (await pictures()).join() === 'true', await pictures());
+      check(`the ${app} app's header shows its name`, (await pictures()).join() === app, await pictures());
       await shot(`pages-${app}`);
 
       // It installs as an app of its own, and its worker keeps only its own files.
