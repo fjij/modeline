@@ -2,6 +2,7 @@
 //! Edits apply locally at once. Only `:w` talks to GitHub, and it shows you the plan first.
 
 mod api;
+mod attributes;
 mod commands;
 mod demo;
 mod diff;
@@ -1885,9 +1886,10 @@ impl App {
             Action::HalfUp => Some(row.saturating_sub(page / 2)),
             Action::PageDown => Some(row + page),
             Action::PageUp => Some(row.saturating_sub(page)),
-            // The next file you haven't viewed, or the one before, going round at the ends.
+            // The next file you haven't viewed, or the one before, going round at the ends. Generated files are passed over.
             Action::NextTodo | Action::PrevTodo => {
-                let todo = |&i: &usize| matches!(nodes[i], tree::Node::File { file, was: false, .. } if !dealt.contains(&Row::File(file)));
+                let generated = |f: usize| self.prs.get(key).is_some_and(|pr| pr.files[f].generated);
+                let todo = |&i: &usize| matches!(nodes[i], tree::Node::File { file, was: false, .. } if !dealt.contains(&Row::File(file)) && !generated(file));
                 let ahead = (row + 1..nodes.len()).chain(0..row);
                 if action == Action::NextTodo { ahead.clone().find(todo) } else { ahead.rev().find(todo) }
             }
@@ -3028,7 +3030,8 @@ impl App {
                 Row::File(f) => {
                     let file = &pr.files[f];
                     let yours = if file.mine { "yours" } else { "" };
-                    format!("{} {yours} {} +{} −{}", file.shown_path(), file.change(), file.additions, file.deletions)
+                    let generated = if file.generated { "generated" } else { "" };
+                    format!("{} {generated} {yours} {} +{} −{}", file.shown_path(), file.change(), file.additions, file.deletions)
                 }
                 Row::NoDiff(f) => pr.files[f].no_diff().into(),
                 Row::Outdated(_) => "Outdated comments".into(),
@@ -3918,17 +3921,21 @@ impl App {
         let Some((repo, number)) = key.split_once('#') else { return };
         let base = format!("{API}/repos/{repo}/pulls/{number}");
         let issue = format!("{API}/repos/{repo}/issues/{number}");
+        let attributes = format!("{API}/repos/{repo}/contents/.gitattributes?ref=refs/pull/{number}/head");
         let timeline = serde_json::json!({ "query": github::timeline_query(repo, number) }).to_string();
         spawn_local(async move {
             let info = api::get(&token, &base, api::FULL);
             let events = api::call(&token, "POST", &format!("{API}/graphql"), Some(&timeline));
-            // All six are asked for before any is waited on.
+            // All seven are asked for before any is waited on.
             let files = api::pages(&token, &format!("{base}/files?per_page=100"), 100, 30, api::JSON);
             let comments = api::pages(&token, &format!("{base}/comments?per_page=100"), 100, 10, api::FULL);
             let issue_comments = api::pages(&token, &format!("{issue}/comments?per_page=100"), 100, 10, api::FULL);
             let reviews = api::pages(&token, &format!("{base}/reviews?per_page=100"), 100, 10, api::FULL);
+            let attributes = api::raw(&token, &attributes);
             let (files, comments, issue_comments, reviews) = (files.await, comments.await, issue_comments.await, reviews.await);
             let info = info.await;
+            // A repo without the file marks nothing as generated.
+            let attributes = attributes.await.unwrap_or_default();
             let timeline = events.await;
             let subscription = timeline.as_deref().ok().and_then(github::subscription);
             let status = timeline.as_deref().ok().and_then(github::status);
@@ -3944,6 +3951,7 @@ impl App {
                 match (|| github::pr(&key, &info?, &files?, &comments?, &issue_comments?, &reviews?, &owner))() {
                     Ok(mut pr) => {
                         pr.subscription = subscription;
+                        pr.files.iter_mut().for_each(|f| f.generated = attributes::generated(&attributes, &f.path));
                         pr.status = status;
                         for (id, node, resolved) in resolved {
                             if let Some(thread) = pr.threads.iter_mut().find(|t| t.id == id) {
@@ -3963,10 +3971,14 @@ impl App {
                         let pictures = comments.iter().flat_map(|c| markdown::lines(&c.body, 1000.0, &|_| true, &measure)).filter_map(|l| Some(l.image?.url));
                         let urls: Vec<String> = comments.iter().map(|c| c.avatar.clone()).chain([author]).chain(actors).chain(pictures).collect();
                         app.load_images(urls);
+                        let generated = (0..pr.files.len()).filter(|&f| pr.files[f].generated);
+                        // Generated files start folded away, the first time the PR shows.
+                        let generated: Vec<usize> = generated.filter(|_| !app.prs.contains_key(&key)).collect();
                         app.prs.insert(key.clone(), pr);
-                        // What you've dealt with starts folded away.
+                        // So does what you've dealt with.
                         let dealt = app.dealt_rows(&key);
                         let folds = &mut app.pr_views.entry(key.clone()).or_default().folds;
+                        folds.files.extend(generated);
                         dealt.iter().for_each(|&row| folds.apply(&[row], 0..=0, true, view::FoldTo::Close));
                         app.snap = true;
                         app.relayout();

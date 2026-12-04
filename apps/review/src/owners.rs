@@ -63,7 +63,7 @@ pub fn needs<'p>(rules: &[Rule], paths: impl IntoIterator<Item = &'p str>, appro
     needs
 }
 
-fn matches(pattern: &str, path: &str) -> bool {
+pub fn matches(pattern: &str, path: &str) -> bool {
     let dir_only = pattern.ends_with('/');
     let trimmed = pattern.trim_end_matches('/');
     // A pattern with a slash before its end is relative to the repo root; others match at any depth.

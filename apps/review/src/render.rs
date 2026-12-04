@@ -801,6 +801,7 @@ pub fn draw_pr(ctx: &Ctx, f: &Frame, s: &PrScene) {
                     (format!("+{} −{}", file.additions, file.deletions), t.muted),
                     (file.change().to_string(), t.muted),
                     (if file.mine { "yours".to_string() } else { String::new() }, t.accent),
+                    (if file.generated { "generated".to_string() } else { String::new() }, t.muted),
                     (if s.dealt.contains(&row) { "✓ viewed".to_string() } else { String::new() }, t.good),
                 ] {
                     if !label.is_empty() {
@@ -1223,7 +1224,7 @@ pub fn draw_tree(ctx: &Ctx, f: &Frame, s: &TreeScene) {
                 // A moved file points back to where it came from.
                 let came = if file.from.is_some() { 20.0 } else { 0.0 };
                 let color = match file.status.as_str() {
-                    _ if s.dealt.contains(&Row::File(*index)) => t.muted,
+                    _ if s.dealt.contains(&Row::File(*index)) || file.generated => t.muted,
                     "added" => t.good,
                     "removed" => t.bad,
                     _ => t.text,

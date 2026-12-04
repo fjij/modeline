@@ -805,6 +805,7 @@ mod tests {
             deletions: 1,
             hunks: diff::parse(patch),
             mine: false,
+            generated: false,
             lines: None,
             sha: "s1".into(),
         };

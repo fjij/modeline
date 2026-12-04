@@ -264,6 +264,8 @@ pub struct File {
     /// Empty for binary files and diffs too big for GitHub to send.
     pub hunks: Vec<Hunk>,
     pub mine: bool,
+    /// Marked `linguist-generated` in the repo's .gitattributes: it starts folded.
+    pub generated: bool,
     /// How many lines the file has at the PR's head, once fetched to show more around the diff.
     pub lines: Option<u32>,
     /// GitHub's hash of its contents at the PR's head: it changes when the file does.
@@ -996,6 +998,7 @@ mod tests {
             hunks: Vec::new(),
             sha: String::new(),
             mine: false,
+            generated: false,
             lines: None,
         };
         assert_eq!((file("a/x.rs", "b/x.rs", 0).change(), file("a/x.rs", "a/y.rs", 0).change()), ("moved", "renamed"));

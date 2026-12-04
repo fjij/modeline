@@ -556,6 +556,7 @@ pub fn pr(
             status: f.status,
             additions: f.additions,
             deletions: f.deletions,
+            generated: false,
             lines: None,
             sha: f.sha,
         })
