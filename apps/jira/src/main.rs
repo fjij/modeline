@@ -17,13 +17,13 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use vimkeys::{Fed, History, Typed};
-use vimui::anim::Anim;
-use vimui::jumps::Jumps;
-use vimui::page::{self, Asking};
-use vimui::draw::Live;
-use vimui::rows::{center, find, reveal, search, Cursor, Motion};
-use vimui::tabs::{Strip, Tabs};
-use vimui::web::{listen, load_item, measure_baseline, move_data, open_url, save_item};
+use modeline::anim::Anim;
+use modeline::jumps::Jumps;
+use modeline::page::{self, Asking};
+use modeline::draw::Live;
+use modeline::rows::{center, find, reveal, search, Cursor, Motion};
+use modeline::tabs::{Strip, Tabs};
+use modeline::web::{listen, load_item, measure_baseline, move_data, open_url, save_item};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 use web_sys::{CanvasRenderingContext2d, Event, HtmlCanvasElement, HtmlElement, HtmlImageElement, KeyboardEvent, MouseEvent, WheelEvent};
@@ -32,7 +32,7 @@ use commands::{Action, Scope, Takes};
 use keymap::{Keymap, Mode};
 use model::{Board, Change, Detail, Edits, Group, Grouping, Issue, NewIssue, Op, Person, Rich, Sprint, Stands};
 use render::{Frame, OpState, Theme};
-use vimui::plan::Step;
+use modeline::plan::Step;
 use view::{Column, Field, Heading, IssueRow, Laid, ListRow, Rows, ITEM_H, LINE_H};
 
 const RC_KEY: &str = "jira.rc";
@@ -168,7 +168,7 @@ enum RichOf {
 const LOADING: &str = "Still loading the issue. Try again in a moment";
 
 /// The `:w` plan and how each call is going.
-type Plan = vimui::plan::Plan<Op>;
+type Plan = modeline::plan::Plan<Op>;
 
 struct App {
     canvas: HtmlCanvasElement,
@@ -506,7 +506,7 @@ fn main() {
     with_app(App::refresh_all);
     with_app(App::retheme);
     // A theme that follows the system changes with it.
-    vimui::web::on_scheme_change(|_| {
+    modeline::web::on_scheme_change(|_| {
         with_app(|app| {
             app.retheme();
             app.draw();
@@ -868,7 +868,7 @@ impl App {
     fn run_list(&mut self, action: Action, count: Option<usize>) {
         let cursor = self.list_at.row;
         if let Some(motion) = motion_of(action) {
-            let next = vimui::rows::motion(&self.list_rows, cursor, motion, count, self.size.1, &|_| true).unwrap_or(cursor);
+            let next = modeline::rows::motion(&self.list_rows, cursor, motion, count, self.size.1, &|_| true).unwrap_or(cursor);
             // Up from the first row is the strip of tabs.
             if action == Action::Up && next == cursor && self.list_at.anchor.is_none() {
                 return self.on_strip = true;
@@ -1027,7 +1027,7 @@ impl App {
         let cursor = self.at().row;
         let Some(&row) = self.laid.rows.rows.get(cursor) else { return };
         if let Some(motion) = motion_of(action) {
-            let next = vimui::rows::motion(&self.laid.rows, cursor, motion, count, self.size.1, &|_| true);
+            let next = modeline::rows::motion(&self.laid.rows, cursor, motion, count, self.size.1, &|_| true);
             return self.move_issue(key, next.unwrap_or(cursor));
         }
         let starts = |row: IssueRow| matches!(row, IssueRow::Description | IssueRow::Comments | IssueRow::Author(_) | IssueRow::Draft(_));
@@ -1605,7 +1605,7 @@ impl App {
             (Some(_), Some(_)) if self.plan.is_some() => self.message = "Close the plan first".into(),
             // A command that a config can hold is kept in yours. A new view's tab is the one that shows.
             (Some(command), Some(arg)) if command.action == Action::View => {
-                let title = vimui::rc::titled(arg).map(|(title, _)| title.to_string());
+                let title = modeline::rc::titled(arg).map(|(title, _)| title.to_string());
                 if title.as_ref().is_some_and(|title| title.contains('"')) {
                     return self.message = QUOTED.into();
                 }
@@ -1783,7 +1783,7 @@ impl App {
             Action::Font | Action::MonoFont | Action::FontSize | Action::Proxy | Action::Project | Action::IssueType | Action::Color => self.configure(format!("{name} {arg}").trim()),
             // With no name, the next theme.
             Action::Theme => {
-                let names = vimui::theme::names();
+                let names = modeline::theme::names();
                 let next = names[(names.iter().position(|name| *name == self.theme_name).unwrap_or(0) + 1) % names.len()];
                 self.configure(&format!("theme {}", if arg.trim().is_empty() { next } else { arg.trim() }));
                 self.message = format!("Theme: {}", self.theme_name);
@@ -1868,7 +1868,7 @@ impl App {
     /// The text search looks through in each row of the open issue `key`, laid out as `laid`.
     fn issue_texts(&self, key: &str, laid: &Laid) -> Vec<String> {
         let (Some(issue), detail) = (self.shown.get(key), self.details.get(key)) else { return Vec::new() };
-        let text = |(row, line): (&IssueRow, &Option<vimui::markdown::Line>)| match row {
+        let text = |(row, line): (&IssueRow, &Option<modeline::markdown::Line>)| match row {
             IssueRow::Title => format!("{} {} {}", issue.summary, render::subtitle(issue), issue.status),
             IssueRow::Field(field) => format!("{} {}", field.label(), render::field_text(*field, issue)),
             IssueRow::Extra(n) => detail.and_then(|detail| detail.extras().get(*n).map(|meta| format!("{} {}", meta.name, detail.has(&meta.id)))).unwrap_or_default(),
@@ -2028,7 +2028,7 @@ impl App {
                     execute(&proxy, &op).await
                 }
             };
-            spawn_local(vimui::plan::write(chain, send, |i, op, step| with_app(|app| app.step_op(i, op, step))));
+            spawn_local(modeline::plan::write(chain, send, |i, op, step| with_app(|app| app.step_op(i, op, step))));
         }
     }
 
@@ -2585,9 +2585,9 @@ impl App {
     /// Takes on the colours the config names: its theme, with its own colours on top. The page's elements
     /// outside the canvas get the same ones.
     fn retheme(&mut self) {
-        let named = vimui::theme::named(&self.theme_name, vimui::web::system_dark()).unwrap_or(render::LIGHT);
-        self.theme = vimui::theme::with(named, &self.colors);
-        vimui::web::apply_theme(&self.theme);
+        let named = modeline::theme::named(&self.theme_name, modeline::web::system_dark()).unwrap_or(render::LIGHT);
+        self.theme = modeline::theme::with(named, &self.colors);
+        modeline::web::apply_theme(&self.theme);
     }
 
     /// Steps the animation toward the layout and paints it. Schedules another frame until it settles.
@@ -2609,7 +2609,7 @@ impl App {
         self.keep_live(now);
         self.paint();
         // Text that's going round a live row keeps the page drawing.
-        let moving = moving || shrinking || pull || vimui::draw::take_looped() || self.waiting();
+        let moving = moving || shrinking || pull || modeline::draw::take_looped() || self.waiting();
         self.last_frame = moving.then_some(now);
         if moving {
             self.draw();
@@ -2691,8 +2691,8 @@ impl App {
                     }
                 }
                 let jql = self.view().map_or("", |view| &view.jql);
-                let tabs = vimui::tabs::Scene { labels: &self.tab_labels, tabs: &self.strip, current: self.tab, cursor: self.on_strip && !self.no_cursor, filter: jql, pieces: vimui::tabs::plain, drop: None, live: &self.tab_live };
-                vimui::tabs::draw_tabs(&self.ctx, &frame, &tabs);
+                let tabs = modeline::tabs::Scene { labels: &self.tab_labels, tabs: &self.strip, current: self.tab, cursor: self.on_strip && !self.no_cursor, filter: jql, pieces: modeline::tabs::plain, drop: None, live: &self.tab_live };
+                modeline::tabs::draw_tabs(&self.ctx, &frame, &tabs);
                 if let Some(carry) = carry {
                     // It moves with the mouse, and shrinks quickly at first, then settles.
                     let moved = (carry.now.0 - carry.down.0, carry.now.1 - carry.down.1);

@@ -1,7 +1,7 @@
 //! What's on screen, as rows: the inbox's groups and notifications, and a PR's files, diff lines and comments.
 //! Pure: row heights come from character counts, since PR text is drawn in a monospace font.
 
-use vimui::markdown;
+use modeline::markdown;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::RangeInclusive;
 
@@ -11,11 +11,11 @@ use crate::model::{avatar_of, Comment, Draft, Notification, Pr, Requests, Shelf,
 use crate::owners::Need;
 use crate::rc::{Section, Source};
 
-pub use vimui::rows::{expand, find, matches, search, short, wrap, Rows, BOX_GAP, BOX_PAD, LINE_H};
+pub use modeline::rows::{expand, find, matches, search, short, wrap, Rows, BOX_GAP, BOX_PAD, LINE_H};
 
 /// Space above the inbox's first row, for its title bar.
 pub const TOP_H: f64 = 12.0;
-pub use vimui::tabs::TABS_H;
+pub use modeline::tabs::TABS_H;
 pub const GROUP_H: f64 = 48.0;
 /// A heading for a group of notifications, inside their section.
 pub const SUBGROUP_H: f64 = 32.0;
@@ -747,7 +747,7 @@ fn box_h(lines: usize) -> f64 {
 
 /// Where a motion takes the cursor, keeping to rows that `ok` accepts. `page` is the screen height.
 pub fn motion<R: Copy>(rows: &Rows<R>, cursor: usize, action: Action, count: Option<usize>, page: f64, ok: &dyn Fn(R) -> bool) -> Option<usize> {
-    use vimui::rows::Motion;
+    use modeline::rows::Motion;
     let motion = match action {
         Action::Down => Motion::Down,
         Action::Up => Motion::Up,
@@ -759,7 +759,7 @@ pub fn motion<R: Copy>(rows: &Rows<R>, cursor: usize, action: Action, count: Opt
         Action::PageUp => Motion::PageUp,
         _ => return None,
     };
-    vimui::rows::motion(rows, cursor, motion, count, page, ok)
+    modeline::rows::motion(rows, cursor, motion, count, page, ok)
 }
 
 /// Where row `i` of one layout of a PR is in another, given each row's text: the same row, or for a line of a

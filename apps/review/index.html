@@ -4,8 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Review</title>
+  <link data-trunk rel="icon" href="icon.svg">
   <link data-trunk rel="rust" data-wasm-opt="z">
-  <link data-trunk rel="css" href="../../crates/vimui/page.css">
+  <link data-trunk rel="css" href="../../crates/modeline/page.css">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icon-192.png">
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
@@ -14,9 +15,9 @@
   <link data-trunk rel="copy-file" href="icon-192.png">
   <link data-trunk rel="copy-file" href="icon-512.png">
   <link data-trunk rel="copy-file" href="icon-maskable-512.png">
-  <link data-trunk rel="copy-file" href="../../crates/vimui/sw.js">
-  <link data-trunk rel="copy-file" href="../../crates/vimui/install.js">
-  <link data-trunk rel="copy-file" href="../../crates/vimui/data.js">
+  <link data-trunk rel="copy-file" href="../../crates/modeline/sw.js">
+  <link data-trunk rel="copy-file" href="../../crates/modeline/install.js">
+  <link data-trunk rel="copy-file" href="../../crates/modeline/data.js">
   <script>
     // The browser's offer to install the app, kept for the install command to show.
     addEventListener('beforeinstallprompt', (offer) => { offer.preventDefault(); window.installPrompt = offer; });

@@ -1,7 +1,7 @@
 //! Your config: a file of commands, each of which can also be typed on the command line. Pure.
 
-pub use vimui::rc::Paint;
-use vimui::rc::commands;
+pub use modeline::rc::Paint;
+use modeline::rc::commands;
 
 /// The config's command that starts with a colour's name.
 const KEYED: &[&str] = &["color"];
@@ -48,12 +48,12 @@ pub const FONT_SIZE: f64 = 14.0;
 
 /// A line of a config in parts, each with what it is. Together the parts are the whole line.
 pub fn paint(line: &str) -> Vec<(Paint, &str)> {
-    vimui::rc::paint(line, KEYED)
+    modeline::rc::paint(line, KEYED)
 }
 
 /// The config with `command` kept in it: in place of the command that set the same thing, or at the end.
 pub fn keep(text: &str, command: &str) -> String {
-    vimui::rc::keep(text, command, KEYED)
+    modeline::rc::keep(text, command, KEYED)
 }
 
 /// Reads a config. `binds` says what's wrong with a `map` or `unmap` line, if anything.
@@ -65,11 +65,11 @@ pub fn parse(text: &str, binds: impl Fn(&str) -> Result<(), String>) -> Result<R
         match name {
             "keys" if rest == "vim" || rest == "standard" => rc.standard = rest == "standard",
             "keys" => return Err(err("say `keys vim` or `keys standard`".into())),
-            "theme" if vimui::theme::names().contains(&rest) => rc.theme = rest.to_string(),
-            "theme" => return Err(err(format!("say `theme` and one of: {}", vimui::theme::names().join(", ")))),
+            "theme" if modeline::theme::names().contains(&rest) => rc.theme = rest.to_string(),
+            "theme" => return Err(err(format!("say `theme` and one of: {}", modeline::theme::names().join(", ")))),
             "color" => {
                 let (color, hex) = rest.split_once(' ').map_or((rest, ""), |(color, hex)| (color, hex.trim()));
-                vimui::theme::check_color(color, hex).map_err(err)?;
+                modeline::theme::check_color(color, hex).map_err(err)?;
                 rc.colors.retain(|(set, _)| set != color);
                 rc.colors.push((color.to_string(), hex.to_string()));
             }

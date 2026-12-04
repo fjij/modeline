@@ -4,19 +4,19 @@
 use std::cell::RefCell;
 
 use serde_json::{json, Map, Value};
-use vimui::web::Reply;
+use modeline::web::Reply;
 
 use crate::github::API;
 use crate::model::avatar_of;
 
 /// Who the visitor is.
 const ME: &str = "you";
-const ORG: &str = "vimui-demo";
-const GREETER: &str = "vimui-demo/greeter";
-const SITE: &str = "vimui-demo/site";
-const CODEOWNERS: &str = "* @vimui-demo/core\n/src/ @you\n";
+const ORG: &str = "modeline-demo";
+const GREETER: &str = "modeline-demo/greeter";
+const SITE: &str = "modeline-demo/site";
+const CODEOWNERS: &str = "* @modeline-demo/core\n/src/ @you\n";
 const PEOPLE: [(&str, &str); 6] = [("alice", "Alice Moreau"), ("bob", "Bob Tanaka"), ("carol", "Carol Okafor"), ("dave", "Dave Lindqvist"), ("erin", "Erin Wu"), (ME, "You")];
-const TEAMS: [(&str, &str); 2] = [("vimui-demo/core", "Core"), ("vimui-demo/docs", "Docs")];
+const TEAMS: [(&str, &str); 2] = [("modeline-demo/core", "Core"), ("modeline-demo/docs", "Docs")];
 
 /// Answers a request from the sample data.
 pub fn reply(method: &str, url: &str, body: Option<&str>) -> Reply {
@@ -157,13 +157,13 @@ impl Demo {
                 { "__typename": "PullRequestCommit", "commit": { "oid": "a1b2c3d4e5", "url": "", "messageHeadline": "Greet in the language LANG names", "committedDate": ago(3 * day + 5),
                   "author": { "name": "Alice", "user": actor("alice") } } },
                 event("ReviewRequestedEvent", "alice", ago(3 * day - 1), json!({ "requestedReviewer": actor(ME) })),
-                event("ReviewRequestedEvent", "alice", ago(3 * day - 2), json!({ "requestedReviewer": actor("vimui-demo/core") })),
+                event("ReviewRequestedEvent", "alice", ago(3 * day - 2), json!({ "requestedReviewer": actor("modeline-demo/core") })),
                 event("LabeledEvent", "bob", ago(2 * day + 60), json!({ "label": { "name": "enhancement" } })),
                 event("HeadRefForcePushedEvent", "alice", ago(20), json!({ "beforeCommit": { "abbreviatedOid": "a1b2c3d" }, "afterCommit": { "abbreviatedOid": "f00ba12", "url": "" } })),
                 event("CrossReferencedEvent", "dave", ago(12), json!({ "source": { "number": 15, "url": html_url(GREETER, 15), "title": "Retry the name lookup when the directory is slow",
                   "repository": { "nameWithOwner": GREETER } } })),
             ],
-            "requests": [request("vimui-demo/core", true), request(ME, true)],
+            "requests": [request("modeline-demo/core", true), request(ME, true)],
             "opinions": [opinion("carol", "APPROVED"), opinion("bob", "CHANGES_REQUESTED")],
             "files": [file("Cargo.toml", GREET_CARGO), file("README.md", GREET_README), renamed("docs/usage.md", "docs/howto.md"), lang, main, file("tests/languages.rs", LANG_TEST)],
         });
@@ -809,10 +809,10 @@ mod tests {
         let searches = [(0, "is:pr is:open -is:draft user-review-requested:@me"), (1, "is:pr is:open author:@me")];
         let found = github::found(&graphql(&mut demo, &github::search_query(&searches)), &[0, 1]).unwrap();
         let keys: Vec<String> = found.iter().map(|n| format!("{}:{}#{}", n.section.unwrap(), n.repo, n.pr.unwrap())).collect();
-        assert_eq!(keys, ["0:vimui-demo/greeter#12", "0:vimui-demo/greeter#15", "0:vimui-demo/site#4", "1:vimui-demo/greeter#9", "1:vimui-demo/site#7"]);
+        assert_eq!(keys, ["0:modeline-demo/greeter#12", "0:modeline-demo/greeter#15", "0:modeline-demo/site#4", "1:modeline-demo/greeter#9", "1:modeline-demo/site#7"]);
         let (prs, repos) = (vec![(GREETER.to_string(), 12), (SITE.to_string(), 7)], vec![GREETER.to_string()]);
         let (summaries, codeowners) = github::summaries(&graphql(&mut demo, &github::summary_query(&prs, &repos)), &prs, &repos).unwrap();
-        assert_eq!(summaries.iter().map(|(key, s)| (key.as_str(), s.files, s.draft)).collect::<Vec<_>>(), [("vimui-demo/greeter#12", 6, false), ("vimui-demo/site#7", 1, true)]);
+        assert_eq!(summaries.iter().map(|(key, s)| (key.as_str(), s.files, s.draft)).collect::<Vec<_>>(), [("modeline-demo/greeter#12", 6, false), ("modeline-demo/site#7", 1, true)]);
         assert_eq!(codeowners, [(GREETER.to_string(), CODEOWNERS.to_string())]);
     }
 
@@ -847,7 +847,7 @@ mod tests {
         let search = graphql(&mut demo, &github::search_query(&[(0, "is:open review-requested:@me")]));
         assert!(!github::found(&search, &[0]).unwrap().iter().any(|n| n.pr == Some(12)));
 
-        let lookup = demo.answer("POST", &format!("{API}/graphql"), Some(&github::change_lookup("vimui-demo/site#7"))).1;
+        let lookup = demo.answer("POST", &format!("{API}/graphql"), Some(&github::change_lookup("modeline-demo/site#7"))).1;
         let ready = github::change_body(&lookup, crate::model::Transition::Ready).unwrap();
         assert_eq!(github::changed(&demo.answer("POST", &format!("{API}/graphql"), Some(&ready)).1), Ok(()));
         let timeline = graphql(&mut demo, &github::timeline_query(SITE, "7"));

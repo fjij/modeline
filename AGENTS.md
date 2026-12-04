@@ -51,7 +51,7 @@ Optimise for the reader.
 - Prefer plain functions with explicit inputs over methods that read shared state: a pure core (`view.rs`,
   `model.rs`, `rc.rs`) with the browser at the edges (`main.rs`, `render.rs`). Pure logic gets a unit test.
 - Code should read without comments. Comment interfaces and what isn't obvious, in plain words.
-- Share between apps through `crates/vimui` when both need the same thing. Leave app-specific code in the app
+- Share between apps through `crates/modeline` when both need the same thing. Leave app-specific code in the app
   rather than forcing an abstraction.
 - Write code that is easy to delete.
 

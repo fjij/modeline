@@ -1,6 +1,6 @@
 //! Everything the board can do, by name. Keys bind these, the command line runs them and the menu offers them. Pure.
 
-pub use vimui::commands::{arg_at, Takes};
+pub use modeline::commands::{arg_at, Takes};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Action {
@@ -56,7 +56,7 @@ pub enum Action {
 }
 
 /// The board is the only screen there is.
-pub type Command = vimui::commands::Command<Action, ()>;
+pub type Command = modeline::commands::Command<Action, ()>;
 
 const fn c(action: Action, name: &'static str, about: &'static str) -> Command {
     Command::new(action, name, about)
@@ -118,21 +118,21 @@ pub const COMMANDS: &[Command] = &[
 
 /// The command called `name`, or that answers to it.
 pub fn named(name: &str) -> Option<&'static Command> {
-    vimui::commands::named(COMMANDS, name)
+    modeline::commands::named(COMMANDS, name)
 }
 
 /// The command a line starts with, and what follows it. A subcommand is two words, like `new above`.
 pub fn split(line: &str) -> Option<(&'static Command, Option<&str>)> {
-    vimui::commands::split(COMMANDS, line)
+    modeline::commands::split(COMMANDS, line)
 }
 
 pub fn of(action: Action) -> &'static Command {
-    vimui::commands::of(COMMANDS, action)
+    modeline::commands::of(COMMANDS, action)
 }
 
 /// The commands that fit what's typed so far, best first.
 pub fn matching(typed: &str) -> Vec<&'static Command> {
-    vimui::commands::matching(COMMANDS, typed, ())
+    modeline::commands::matching(COMMANDS, typed, ())
 }
 
 #[cfg(test)]

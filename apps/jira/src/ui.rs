@@ -104,9 +104,9 @@ impl App {
             Action::Layout => noted(vec!["list".into(), "board".into()], ""),
             Action::Keys => noted(vec!["vim".into(), "standard".into()], ""),
             Action::Set => self.settable(&keys, value),
-            Action::Theme => noted(vimui::theme::names().into_iter().map(str::to_string).collect(), ""),
+            Action::Theme => noted(modeline::theme::names().into_iter().map(str::to_string).collect(), ""),
             // A colour's name, then the colour.
-            Action::Color if !value.trim_start().contains(' ') => noted(vimui::theme::COLORS.iter().map(|name| name.to_string()).collect(), ""),
+            Action::Color if !value.trim_start().contains(' ') => noted(modeline::theme::COLORS.iter().map(|name| name.to_string()).collect(), ""),
             Action::Filter => vec![("assignee:me".into(), "yours".into()), ("assignee:none".into(), "nobody's".into()), ("label:".into(), "with a label".into()), ("status:".into(), "in a status".into()), ("sprint:".into(), "in a sprint".into()), ("priority:".into(), "of a priority".into()), ("type:".into(), "of a type".into())],
             _ => Vec::new(),
         };
@@ -566,7 +566,7 @@ impl App {
         }
         let text_x = if matches!(row, IssueRow::Text(0, _)) { view::TEXT_X } else { view::COMMENT_X };
         let line = self.laid.lines.get(i).and_then(Option::as_ref).filter(|_| matches!(row, IssueRow::Text(..)));
-        let under = |span: &&vimui::markdown::Span| text_x + span.x <= x && x < text_x + span.x + span.w;
+        let under = |span: &&modeline::markdown::Span| text_x + span.x <= x && x < text_x + span.x + span.w;
         match line {
             Some(line) if line.details.is_some() => Some(Hit::Details(i)),
             Some(line) => match line.spans.iter().find(under).and_then(|span| span.url.clone()) {

@@ -139,13 +139,13 @@ pub type Keymap = vimkeys::Keymap<Action>;
 
 /// What's wrong with one `map` or `unmap` line, if anything.
 pub fn check(line: &str) -> Result<(), String> {
-    vimui::commands::check_map(COMMANDS, line)
+    modeline::commands::check_map(COMMANDS, line)
 }
 
 /// Parses a keymap into one for the inbox and one for PRs. A binding to a command only the other screen has is
 /// left out, so a key can do one thing in the inbox and another in a PR.
 pub fn parse(text: &str) -> Result<(Keymap, Keymap), String> {
-    vimui::commands::keymaps(COMMANDS, text, [Scope::Inbox, Scope::Pr], Action::Command)
+    modeline::commands::keymaps(COMMANDS, text, [Scope::Inbox, Scope::Pr], Action::Command)
 }
 
 #[cfg(test)]

@@ -1,7 +1,7 @@
 //! Your config: a file of commands, each of which can also be typed on the command line. Pure.
 
-pub use vimui::rc::Paint;
-use vimui::rc::{commands, spans, titled};
+pub use modeline::rc::Paint;
+use modeline::rc::{commands, spans, titled};
 
 use crate::model::Grouping;
 
@@ -89,13 +89,13 @@ pub const FONT_SIZE: f64 = 13.0;
 
 /// A line of a config in parts, each with what it is. Together the parts are the whole line.
 pub fn paint(line: &str) -> Vec<(Paint, &str)> {
-    vimui::rc::paint(line, KEYED)
+    modeline::rc::paint(line, KEYED)
 }
 
 /// The config with `command` kept in it: in place of the command that set the same thing, or at the end.
 pub fn keep(text: &str, command: &str) -> String {
     let titled = TITLED.contains(&command.split(' ').next().unwrap_or_default());
-    vimui::rc::keep(&if titled { with_views(text) } else { text.to_string() }, command, KEYED)
+    modeline::rc::keep(&if titled { with_views(text) } else { text.to_string() }, command, KEYED)
 }
 
 /// The view a command is about, if it's one of the commands that start with a view's title.
@@ -116,13 +116,13 @@ pub fn with_views(text: &str) -> String {
 
 /// The config without the view called `title`, or what says how it shows.
 pub fn without(text: &str, title: &str) -> String {
-    vimui::rc::respun(&with_views(text), |(.., command), lines| if view_of(command) == Some(title) { Vec::new() } else { lines.iter().map(|line| line.to_string()).collect() })
+    modeline::rc::respun(&with_views(text), |(.., command), lines| if view_of(command) == Some(title) { Vec::new() } else { lines.iter().map(|line| line.to_string()).collect() })
 }
 
 /// The config with the view called `from` called `to`, in every line that names it.
 pub fn renamed(text: &str, from: &str, to: &str) -> String {
     let named = if to.contains(' ') { format!("\"{to}\"") } else { to.to_string() };
-    vimui::rc::respun(&with_views(text), |(.., command), lines| {
+    modeline::rc::respun(&with_views(text), |(.., command), lines| {
         let mut lines: Vec<String> = lines.iter().map(|line| line.to_string()).collect();
         if view_of(command) == Some(from) {
             // The title is the second thing on the command's first line, in quotes or not.
@@ -136,7 +136,7 @@ pub fn renamed(text: &str, from: &str, to: &str) -> String {
 
 /// The config with the view called `title` moved `by` places among the views.
 pub fn moved(text: &str, title: &str, by: isize) -> String {
-    vimui::rc::moved(&with_views(text), "view", title, by)
+    modeline::rc::moved(&with_views(text), "view", title, by)
 }
 
 /// Reads a config. `binds` says what's wrong with a `map` or `unmap` line, if anything.
@@ -163,11 +163,11 @@ pub fn parse(text: &str, binds: impl Fn(&str) -> Result<(), String>) -> Result<R
             // How views show is read once all of them are known.
             "layout" | "group" => shows.push((n, name.to_string(), rest.to_string())),
             "keys" => rc.standard = either("standard", "vim")?,
-            "theme" if vimui::theme::names().contains(&rest) => rc.theme = rest.to_string(),
-            "theme" => return Err(err(format!("say `theme` and one of: {}", vimui::theme::names().join(", ")))),
+            "theme" if modeline::theme::names().contains(&rest) => rc.theme = rest.to_string(),
+            "theme" => return Err(err(format!("say `theme` and one of: {}", modeline::theme::names().join(", ")))),
             "color" => {
                 let (color, hex) = rest.split_once(' ').map_or((rest, ""), |(color, hex)| (color, hex.trim()));
-                vimui::theme::check_color(color, hex).map_err(err)?;
+                modeline::theme::check_color(color, hex).map_err(err)?;
                 rc.colors.retain(|(set, _)| set != color);
                 rc.colors.push((color.to_string(), hex.to_string()));
             }

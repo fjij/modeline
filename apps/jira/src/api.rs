@@ -3,7 +3,7 @@
 
 use std::future::Future;
 
-use vimui::web::fetch;
+use modeline::web::fetch;
 
 use crate::jira;
 

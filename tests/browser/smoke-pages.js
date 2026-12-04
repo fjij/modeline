@@ -1,11 +1,11 @@
-// Smoke test of the site GitHub Pages serves, served here the same way: under /vimui. Run pages/build.sh
+// Smoke test of the site GitHub Pages serves, served here the same way: under /modeline. Run pages/build.sh
 // first. The page may reach nothing but the site's own files. See README.md.
 const fs = require('node:fs');
 const { PORTS, serve, browse, finish } = require('./harness.js');
 
 (async () => {
-  await serve(['tests/browser/static.js', 'target/pages', String(PORTS.pages), '/vimui']);
-  const site = `http://127.0.0.1:${PORTS.pages}/vimui/`;
+  await serve(['tests/browser/static.js', 'target/pages', String(PORTS.pages), '/modeline']);
+  const site = `http://127.0.0.1:${PORTS.pages}/modeline/`;
   const failed = await browse(site, [`127.0.0.1:${PORTS.pages}`], async ({ page, check, w, keys, cmd, text, shot }) => {
     const missing = [];
     page.on('response', (response) => { if (response.status() >= 400) missing.push(response.url()); });

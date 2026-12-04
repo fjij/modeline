@@ -67,9 +67,9 @@ impl App {
         };
         let options: Vec<&str> = match command.action {
             Action::Keys => vec!["vim", "standard"],
-            Action::Theme => vimui::theme::names(),
+            Action::Theme => modeline::theme::names(),
             // A colour's name, then the colour.
-            Action::Color if !value.contains(' ') => vimui::theme::COLORS.to_vec(),
+            Action::Color if !value.contains(' ') => modeline::theme::COLORS.to_vec(),
             _ => Vec::new(),
         };
         let word = value.to_lowercase();

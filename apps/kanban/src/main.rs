@@ -23,8 +23,8 @@ use layout::{Hit, Layout, Rect, FONT, GAP, LINE_H};
 use model::{Board, Clip, Item, Target};
 use render::{Dragged, Scene, Theme};
 use vimkeys::{Fed, History, Typed};
-use vimui::page::{self, Asking};
-use vimui::web::{install, listen, load_item, move_data, save_item};
+use modeline::page::{self, Asking};
+use modeline::web::{install, listen, load_item, move_data, save_item};
 
 const BOARD_KEY: &str = "kanban.board";
 const RC_KEY: &str = "kanban.rc";
@@ -225,7 +225,7 @@ fn main() {
     };
 
     // The system changing between light and dark changes a theme that follows it.
-    vimui::web::on_scheme_change(|_| {
+    modeline::web::on_scheme_change(|_| {
         with_app(|app| {
             app.retheme();
             app.draw();
@@ -249,7 +249,7 @@ fn main() {
         timeout_id: None,
         rc: text,
         standard: false,
-        theme: Theme::of(&vimui::theme::LIGHT),
+        theme: Theme::of(&modeline::theme::LIGHT),
         theme_name: String::new(),
         colors: Vec::new(),
         scale: 1.0,
@@ -831,7 +831,7 @@ impl App {
         };
         let ctx = &self.ctx;
         let measure = |font: &str, text: &str| {
-            ctx.set_font(&vimui::draw::css(font));
+            ctx.set_font(&modeline::draw::css(font));
             ctx.measure_text(text).map_or(0.0, |m| m.width())
         };
         self.layout = layout::layout(&self.board, gap, &measure);
@@ -969,16 +969,16 @@ impl App {
 
     /// Takes the config's theme's colours, for the board and for the page around it.
     fn retheme(&mut self) {
-        let named = vimui::theme::named(&self.theme_name, vimui::web::system_dark()).unwrap_or(vimui::theme::LIGHT);
-        let theme = vimui::theme::with(named, &self.colors);
-        vimui::web::apply_theme(&theme);
+        let named = modeline::theme::named(&self.theme_name, modeline::web::system_dark()).unwrap_or(modeline::theme::LIGHT);
+        let theme = modeline::theme::with(named, &self.colors);
+        modeline::web::apply_theme(&theme);
         self.theme = Theme::of(&theme);
     }
 
     /// Draws text in the config's fonts and at its size from here on. The page's own text follows through
     /// CSS variables.
     fn set_fonts(&mut self, font: &str, mono_font: &str, size: f64) {
-        let (ui, mono) = vimui::draw::set_families(font, mono_font);
+        let (ui, mono) = modeline::draw::set_families(font, mono_font);
         self.scale = size / rc::FONT_SIZE;
         let document = web_sys::window().unwrap().document().unwrap();
         let root: HtmlElement = document.document_element().unwrap().dyn_into().unwrap();
@@ -1019,7 +1019,7 @@ fn scroll_to_fit(scroll: f64, view: f64, start: f64, len: f64) -> f64 {
 /// An empty inline-block's bottom sits on the baseline.
 fn measure_baseline(document: &web_sys::Document) -> f64 {
     let line = document.create_element("div").unwrap();
-    let _ = line.set_attribute("style", &format!("position: fixed; visibility: hidden; font: {}; line-height: {LINE_H}px", vimui::draw::css(FONT)));
+    let _ = line.set_attribute("style", &format!("position: fixed; visibility: hidden; font: {}; line-height: {LINE_H}px", modeline::draw::css(FONT)));
     line.set_inner_html("<span style=\"display: inline-block\"></span>x");
     let body = document.body().unwrap();
     let _ = body.append_child(&line);

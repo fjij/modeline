@@ -1,4 +1,4 @@
-# Vim-style work apps
+# Modeline: vim-style work apps
 
 Three small web apps you drive from the keyboard, the way you drive vim. Each is Rust compiled to WebAssembly and
 draws itself on a canvas. They run in your browser, from a local dev server or from the demo below.
@@ -18,12 +18,12 @@ What they share:
 
 ## Demo
 
-- https://fjij.github.io/vimui/review/?demo is the review app with made-up pull requests. It answers from sample
+- https://fjij.github.io/modeline/review/?demo is the review app with made-up pull requests. It answers from sample
   data in the page, so it needs no token and nothing you write is sent anywhere. Without `?demo` it's the real app.
-- https://fjij.github.io/vimui/kanban/ is the kanban app.
+- https://fjij.github.io/modeline/kanban/ is the kanban app.
 
 Each installs as an app of its own from there, and then opens without a network: use the browser's install
-button, or type `:install` in the app. `pages/icons.py` draws their icons.
+button, or type `:install` in the app. `pages/icons.js` draws their icons.
 
 `.github/workflows/pages.yml` publishes both from `main`, with `pages/build.sh`.
 
@@ -43,7 +43,7 @@ Jira app needs its proxy running first; its README says how.
 
 - `apps/` holds the three apps.
 - `crates/vimkeys` parses key bindings and tracks key sequences and undo history.
-- `crates/vimui` holds what the apps share: canvas drawing, themes, rows and animation, markdown, the command
+- `crates/modeline` holds what the apps share: canvas drawing, themes, rows and animation, markdown, the command
   line, menus, the tab strip and the write plan.
 - `tests/browser` holds browser smoke tests that run the apps against fakes of GitHub and Jira.
 

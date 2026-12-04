@@ -1,6 +1,6 @@
 //! Everything the app can do, by name. Keys bind these, the command line runs them and the menu offers them. Pure.
 
-pub use vimui::commands::{arg_at, Takes};
+pub use modeline::commands::{arg_at, Takes};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Action {
@@ -117,7 +117,7 @@ pub enum Scope {
     Pr,
 }
 
-pub type Command = vimui::commands::Command<Action, Scope>;
+pub type Command = modeline::commands::Command<Action, Scope>;
 
 const fn c(action: Action, name: &'static str, about: &'static str) -> Command {
     Command::new(action, name, about)
@@ -233,27 +233,27 @@ pub const COMMANDS: &[Command] = &[
 
 /// The command called `name`, or that answers to it.
 pub fn named(name: &str) -> Option<&'static Command> {
-    vimui::commands::named(COMMANDS, name)
+    modeline::commands::named(COMMANDS, name)
 }
 
 /// The command a line starts with, and what follows it. A subcommand is two words, like `fold open`.
 pub fn split(line: &str) -> Option<(&'static Command, Option<&str>)> {
-    vimui::commands::split(COMMANDS, line)
+    modeline::commands::split(COMMANDS, line)
 }
 
 /// The subcommands of the command called `head`, each with its own word: `open` for `fold open`.
 pub fn subs(head: &str) -> impl Iterator<Item = (&'static str, &'static Command)> {
-    vimui::commands::subs(COMMANDS, head)
+    modeline::commands::subs(COMMANDS, head)
 }
 
 pub fn of(action: Action) -> &'static Command {
-    vimui::commands::of(COMMANDS, action)
+    modeline::commands::of(COMMANDS, action)
 }
 
 /// The commands that fit what's typed so far, best first. Commands for another screen than `scope` are left
 /// out, unless named in full.
 pub fn matching(typed: &str, scope: Scope) -> Vec<&'static Command> {
-    vimui::commands::matching(COMMANDS, typed, scope)
+    modeline::commands::matching(COMMANDS, typed, scope)
 }
 
 #[cfg(test)]

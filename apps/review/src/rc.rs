@@ -77,12 +77,12 @@ theme system
 /// The size prose is drawn at unless a config says another.
 pub const FONT_SIZE: f64 = 13.0;
 
-pub use vimui::rc::Paint;
-use vimui::rc::{commands, titled};
+pub use modeline::rc::Paint;
+use modeline::rc::{commands, titled};
 
 /// A line of a config in parts, each with what it is. Together the parts are the whole line.
 pub fn paint(line: &str) -> Vec<(Paint, &str)> {
-    vimui::rc::paint(line, &["section", "color"])
+    modeline::rc::paint(line, &["section", "color"])
 }
 
 /// Reads a config. `binds` says what's wrong with a `map` or `unmap` line, if anything.
@@ -117,11 +117,11 @@ pub fn parse(text: &str, binds: impl Fn(&str) -> Result<(), String>) -> Result<R
             "tree" => rc.tree = on()?,
             "tabs" => rc.tabs = on()?,
             "owned-only" => rc.owned_only = on()?,
-            "theme" if vimui::theme::names().contains(&rest) => rc.theme = rest.to_string(),
-            "theme" => return Err(err(format!("say `theme` and one of: {}", vimui::theme::names().join(", ")))),
+            "theme" if modeline::theme::names().contains(&rest) => rc.theme = rest.to_string(),
+            "theme" => return Err(err(format!("say `theme` and one of: {}", modeline::theme::names().join(", ")))),
             "color" => {
                 let (color, hex) = rest.split_once(' ').map_or((rest, ""), |(color, hex)| (color, hex.trim()));
-                vimui::theme::check_color(color, hex).map_err(err)?;
+                modeline::theme::check_color(color, hex).map_err(err)?;
                 rc.colors.retain(|(set, _)| set != color);
                 rc.colors.push((color.to_string(), hex.to_string()));
             }
@@ -144,7 +144,7 @@ pub fn parse(text: &str, binds: impl Fn(&str) -> Result<(), String>) -> Result<R
 
 /// The config with `command` kept in it: in place of the command that set the same thing, or at the end.
 pub fn keep(text: &str, command: &str) -> String {
-    vimui::rc::keep(text, command, &["section", "color"])
+    modeline::rc::keep(text, command, &["section", "color"])
 }
 
 /// The config with its sections spelled out: one that has none of its own gets the usual ones, so they can
@@ -159,7 +159,7 @@ pub fn with_sections(text: &str) -> String {
 
 /// The config with the section called `title` moved `by` places among the sections.
 pub fn moved(text: &str, title: &str, by: isize) -> String {
-    vimui::rc::moved(&with_sections(text), "section", title, by)
+    modeline::rc::moved(&with_sections(text), "section", title, by)
 }
 
 /// The config for settings saved the way they were before there was one: `sections` in their own format,

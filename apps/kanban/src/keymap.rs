@@ -84,7 +84,7 @@ pub type Keymap = vimkeys::Keymap<Action>;
 
 /// What's wrong with one `map` or `unmap` line, if anything.
 pub fn check(line: &str) -> Result<(), String> {
-    vimui::commands::check_map(COMMANDS, line)
+    modeline::commands::check_map(COMMANDS, line)
 }
 
 /// Parses a keymap. It must bind the command line, since that's where the config is edited from.

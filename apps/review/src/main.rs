@@ -21,13 +21,13 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::RangeInclusive;
 
-use vimui::jumps::Jumps;
-use vimui::draw::Live;
-use vimui::rows::{center, reveal, Cursor};
-use vimui::tabs::{Strip, Tabs};
-use vimui::web::{demo, install, listen, load_item, measure_baseline, move_data, open_url, save_item};
-use vimui::page::Asking;
-use vimui::{anim, markdown, page};
+use modeline::jumps::Jumps;
+use modeline::draw::Live;
+use modeline::rows::{center, reveal, Cursor};
+use modeline::tabs::{Strip, Tabs};
+use modeline::web::{demo, install, listen, load_item, measure_baseline, move_data, open_url, save_item};
+use modeline::page::Asking;
+use modeline::{anim, markdown, page};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 use web_sys::{
@@ -41,7 +41,7 @@ use keymap::{Keymap, Mode};
 use vimkeys::{Fed, History, Typed};
 use model::{Draft, Edits, Folder, Inbox, Me, Op, Owned, Pr, Shelf, Spot, Transition, Verdict};
 use render::{Frame, OpState, Theme};
-use vimui::plan::Step;
+use modeline::plan::Step;
 use view::{InboxRow, Row, Rows, ITEM_H, LINE_H};
 
 const TOKEN_KEY: &str = "review.token";
@@ -205,7 +205,7 @@ enum Caret {
 }
 
 /// The `:w` plan and how each call is going.
-type Plan = vimui::plan::Plan<Op>;
+type Plan = modeline::plan::Plan<Op>;
 
 struct App {
     canvas: HtmlCanvasElement,
@@ -605,7 +605,7 @@ fn main() {
     with_app(App::refresh);
     with_app(App::retheme);
     // A theme that follows the system changes with it.
-    vimui::web::on_scheme_change(|_| {
+    modeline::web::on_scheme_change(|_| {
         with_app(|app| {
             app.retheme();
             app.draw();
@@ -2836,7 +2836,7 @@ impl App {
             Action::Font | Action::MonoFont | Action::FontSize | Action::Color => self.configure(format!("{} {arg}", commands::of(action).name).trim()),
             // With no name, the next theme.
             Action::Theme => {
-                let names = vimui::theme::names();
+                let names = modeline::theme::names();
                 let next = names[(names.iter().position(|name| *name == self.theme_name).unwrap_or(0) + 1) % names.len()];
                 self.configure(&format!("theme {}", if arg.trim().is_empty() { next } else { arg.trim() }));
                 self.message = format!("Theme: {}", self.theme_name);
@@ -3179,9 +3179,9 @@ impl App {
                 let requests = self.reviewers(&key).into_iter().filter_map(|e| e.request);
                 requests.map(|r| (r, String::new())).filter(has).collect()
             }
-            "theme" => vimui::theme::names().into_iter().map(|name| (name.to_string(), String::new())).filter(has).collect(),
+            "theme" => modeline::theme::names().into_iter().map(|name| (name.to_string(), String::new())).filter(has).collect(),
             // A colour's name, then the colour.
-            "color" if !args.contains(' ') => vimui::theme::COLORS.iter().map(|name| (name.to_string(), String::new())).filter(has).collect(),
+            "color" if !args.contains(' ') => modeline::theme::COLORS.iter().map(|name| (name.to_string(), String::new())).filter(has).collect(),
             _ => Vec::new(),
         }
     }
@@ -3444,7 +3444,7 @@ impl App {
                 let token = token.clone();
                 async move { execute(&token, &op).await }
             };
-            spawn_local(vimui::plan::write(chain, send, |i, _, step| with_app(|app| app.step_op(i, step))));
+            spawn_local(modeline::plan::write(chain, send, |i, _, step| with_app(|app| app.step_op(i, step))));
         }
     }
 
@@ -4598,18 +4598,18 @@ impl App {
     }
 
     /// The inbox's strip of tabs, to draw, when its sections are tabs.
-    fn tabs_scene(&self) -> Option<vimui::tabs::Scene<'_>> {
+    fn tabs_scene(&self) -> Option<modeline::tabs::Scene<'_>> {
         let search = self.top_heading().map_or("", |g| &self.inbox_titles[g].source);
         let drop = self.drop_tab.filter(|&tab| tab == self.inbox_tab && self.dragging().is_some());
-        self.tabs.then_some(vimui::tabs::Scene { labels: &self.tab_labels, tabs: &self.strip, current: self.inbox_tab, cursor: false, filter: search, pieces: |search| view::qualifier_pieces(search), drop, live: &self.tab_live })
+        self.tabs.then_some(modeline::tabs::Scene { labels: &self.tab_labels, tabs: &self.strip, current: self.inbox_tab, cursor: false, filter: search, pieces: |search| view::qualifier_pieces(search), drop, live: &self.tab_live })
     }
 
     /// Takes on the colours the config names: its theme, with its own colours on top. The page's elements
     /// outside the canvas get the same ones.
     fn retheme(&mut self) {
-        let named = vimui::theme::named(&self.theme_name, vimui::web::system_dark()).unwrap_or(render::LIGHT);
-        self.theme = vimui::theme::with(named, &self.colors);
-        vimui::web::apply_theme(&self.theme);
+        let named = modeline::theme::named(&self.theme_name, modeline::web::system_dark()).unwrap_or(render::LIGHT);
+        self.theme = modeline::theme::with(named, &self.colors);
+        modeline::web::apply_theme(&self.theme);
     }
 
     /// Steps the animation toward the layout and paints it. Schedules another frame until it settles.
@@ -4632,7 +4632,7 @@ impl App {
         self.keep_live(now);
         self.paint();
         // Text that's going round a live row keeps the page drawing.
-        let moving = moving || zooming || shrinking || pull || vimui::draw::take_looped() || self.waiting();
+        let moving = moving || zooming || shrinking || pull || modeline::draw::take_looped() || self.waiting();
         self.last_frame = moving.then_some(now);
         if moving {
             self.draw();
@@ -4669,7 +4669,7 @@ impl App {
                 let titles: Vec<&str> = if self.tabs { vec![""] } else { self.sections.iter().map(|s| s.title.as_str()).collect() };
                 render::draw_inbox_skeleton(&self.ctx, &frame, &titles, js_sys::Date::now());
                 if let Some(tabs) = self.tabs_scene() {
-                    vimui::tabs::draw_tabs(&self.ctx, &frame, &tabs);
+                    modeline::tabs::draw_tabs(&self.ctx, &frame, &tabs);
                 }
             }
             Screen::Inbox => {

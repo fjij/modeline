@@ -1,14 +1,14 @@
 //! Draws the inbox, a PR and the write plan onto a 2D canvas.
 
-use vimui::markdown;
+use modeline::markdown;
 use std::collections::{BTreeSet, HashMap};
 use std::ops::RangeInclusive;
 
 use web_sys::{CanvasRenderingContext2d as Ctx, HtmlImageElement};
 
-use vimui::anim;
-pub use vimui::draw::*;
-pub use vimui::plan::OpState;
+use modeline::anim;
+pub use modeline::draw::*;
+pub use modeline::plan::OpState;
 use crate::diff::Kind;
 use crate::tree;
 use crate::model::{avatar_of, Comment, Decision, Draft, Edits, Event, File, Inbox, Notification, Owned, Pr, Requests, Review, Subscription, Verdict, Transition, Status};
@@ -94,7 +94,7 @@ pub struct InboxScene<'a> {
     /// Whether to say, under the strip of tabs, that the showing section has nothing in it.
     pub nothing: bool,
     /// The strip of tabs, when the sections are tabs.
-    pub tabs: Option<vimui::tabs::Scene<'a>>,
+    pub tabs: Option<modeline::tabs::Scene<'a>>,
 }
 
 pub struct PrScene<'a> {
@@ -149,7 +149,7 @@ pub struct PrScene<'a> {
 
 /// Draws the plan, the status line and the hint for an empty screen, over what's there.
 pub fn draw_overlay(ctx: &Ctx, f: &Frame, o: &Overlay) {
-    vimui::draw::draw_overlay(ctx, f, o, "GitHub");
+    modeline::draw::draw_overlay(ctx, f, o, "GitHub");
 }
 
 /// Draws the active filters right-aligned at `x`, in the colour of the numbers they change. Returns the width used.
@@ -302,7 +302,7 @@ pub fn draw_inbox(ctx: &Ctx, f: &Frame, s: &InboxScene) {
     }
     // The strip of tabs stays put over the rows, and under what's being dragged.
     if let Some(tabs) = &s.tabs {
-        vimui::tabs::draw_tabs(ctx, f, tabs);
+        modeline::tabs::draw_tabs(ctx, f, tabs);
         scroll_by(ctx, f, s.scroll);
     }
     // The dragged row lifts off the page and shrinks into a pill that follows the mouse, so what it's over

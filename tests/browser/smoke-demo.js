@@ -18,13 +18,13 @@ const { PORTS, serveApp, browse, finish } = require('./harness.js');
 
     // A PR, with its address in the URL beside ?demo.
     await keys('j', 'Enter'); await w(900);
-    check('a PR opens', (await text('bar-title')) === 'vimui-demo/greeter#12', await text('bar-title'));
-    check('the address keeps ?demo', page.url().endsWith('/?demo#vimui-demo/greeter/pull/12'), page.url());
+    check('a PR opens', (await text('bar-title')) === 'modeline-demo/greeter#12', await text('bar-title'));
+    check('the address keeps ?demo', page.url().endsWith('/?demo#modeline-demo/greeter/pull/12'), page.url());
     await shot('demo-pr');
 
     // A write goes nowhere, and shows.
     await keys('g', 'g'); await cmd('title Greet in any language'); await cmd('approve'); await w();
-    check('edits wait under the demo\'s own keys', JSON.parse(await stored('demo.review.edits')).rewrites?.['repos/vimui-demo/greeter/pulls/12#title']?.body === 'Greet in any language', await stored('demo.review.edits'));
+    check('edits wait under the demo\'s own keys', JSON.parse(await stored('demo.review.edits')).rewrites?.['repos/modeline-demo/greeter/pulls/12#title']?.body === 'Greet in any language', await stored('demo.review.edits'));
     await cmd('w'); await w(); await keys('y'); await w(1200);
     check('the write clears the edits', Object.keys(JSON.parse(await stored('demo.review.edits')).rewrites || {}).length === 0, await stored('demo.review.edits'));
     await shot('demo-written');

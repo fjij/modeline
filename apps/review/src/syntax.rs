@@ -1,6 +1,6 @@
 //! Colours a diff's lines, with the shared highlighter.
 
-pub use vimui::syntax::*;
+pub use modeline::syntax::*;
 
 use crate::diff::{Hunk, Kind};
 

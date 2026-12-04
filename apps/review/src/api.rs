@@ -3,7 +3,7 @@
 
 use std::future::Future;
 
-use vimui::web::{demo, fetch, Reply};
+use modeline::web::{demo, fetch, Reply};
 
 pub const JSON: &str = "application/vnd.github+json";
 /// Bodies in both markdown and GitHub's HTML, whose image links are signed so images from private repos load.

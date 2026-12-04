@@ -5,9 +5,9 @@ use std::ops::RangeInclusive;
 
 use web_sys::{CanvasRenderingContext2d as Ctx, HtmlImageElement};
 
-pub use vimui::draw::*;
-use vimui::markdown::Line;
-pub use vimui::plan::OpState;
+pub use modeline::draw::*;
+use modeline::markdown::Line;
+pub use modeline::plan::OpState;
 
 use crate::model::{self, Category, Change, Detail, Edits, FieldIds, Issue, Person};
 use crate::view::{self, Column, Field, Heading, IssueRow, ListRow, Rows, CARD_H, COLUMN_HEAD, COMMENT_X, LINE_H, TEXT_X};
@@ -31,7 +31,7 @@ fn category_color(t: &Theme, category: Category) -> &'static str {
 
 /// Draws the plan, the status line and the hint for an empty screen, over what's there.
 pub fn draw_overlay(ctx: &Ctx, f: &Frame, o: &Overlay) {
-    vimui::draw::draw_overlay(ctx, f, o, "Jira");
+    modeline::draw::draw_overlay(ctx, f, o, "Jira");
 }
 
 /// What shows in place of an issue's key: the key, or for one that isn't written yet, that it's new.

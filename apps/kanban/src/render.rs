@@ -11,8 +11,8 @@ use crate::layout::{
 };
 use crate::model::Item;
 use crate::nav;
-use vimui::draw::css;
-use vimui::theme::mix;
+use modeline::draw::css;
+use modeline::theme::mix;
 
 /// The board's colours, from a theme: the cards stand out from their column, and the column from the board.
 pub struct Theme {
@@ -30,7 +30,7 @@ pub struct Theme {
 }
 
 impl Theme {
-    pub fn of(t: &vimui::theme::Theme) -> Theme {
+    pub fn of(t: &modeline::theme::Theme) -> Theme {
         Theme {
             bg: t.bg,
             column: t.surface,

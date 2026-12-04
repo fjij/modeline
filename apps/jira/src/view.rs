@@ -3,13 +3,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use vimui::draw::PAD;
-use vimui::markdown::{self, Line};
-pub use vimui::rows::{Rows, LINE_H};
+use modeline::draw::PAD;
+use modeline::markdown::{self, Line};
+pub use modeline::rows::{Rows, LINE_H};
 
 use crate::model::{Detail, FieldIds, Group, Grouping, Issue};
 
-pub use vimui::tabs::TABS_H;
+pub use modeline::tabs::TABS_H;
 /// Where the list's first row starts, under the tabs.
 pub const TOP_H: f64 = TABS_H + 8.0;
 /// A group's heading in a list.
