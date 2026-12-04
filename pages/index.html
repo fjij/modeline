@@ -21,21 +21,25 @@
 <body>
   <h1 data-mark="mark.svg"></h1>
   <p>From inbox to approved without touching the mouse.</p>
+  <ul>
+    <li><b>Local first</b>: keep your data in this browser, even offline.</li>
+    <li><b>Speed first</b>: open a PR in under two frames.</li>
+    <li><b>Keyboard first</b>: use vim keys, or standard ones.</li>
+  </ul>
   <h2 data-mark="review/mark.svg"></h2>
   <p>Review GitHub pull requests.</p>
   <ul>
-    <li><a href="review/?demo">Try the demo</a>: made-up pull requests. It needs no account, and nothing you write is sent anywhere.</li>
-    <li><a href="review/">Open the app</a>: your own pull requests. It asks for a GitHub token and keeps it in this browser.</li>
-    <li><a href="review/?install">Install the app</a></li>
+    <li><a href="review/?demo">Live demo</a>: fake PRs, no login.</li>
+    <li><a href="review/">Web app</a>: needs a GitHub token.</li>
+    <li><a href="review/?install">Offline app</a>: installs as a PWA.</li>
   </ul>
   <h2 data-mark="kanban/mark.svg"></h2>
-  <p>A kanban board kept in this browser. There is no demo: this is the app.</p>
+  <p>A kanban board.</p>
   <ul>
-    <li><a href="kanban/">Open the app</a></li>
-    <li><a href="kanban/?install">Install the app</a></li>
+    <li><a href="kanban/">Web app</a>: saved in this browser.</li>
+    <li><a href="kanban/?install">Offline app</a>: installs as a PWA.</li>
   </ul>
-  <p>An installed app has a window of its own and opens without a network.</p>
-  <p><a href="https://github.com/fjij/modeline">Source on GitHub</a></p>
+  <p><a href="https://github.com/fjij/modeline">Source on GitHub</a> · Made with ❤️🤖 by <a href="https://github.com/fjij">fjij</a></p>
   <script>
     // Each name is drawn in the page, so it takes the text's colour, light or dark.
     document.querySelectorAll('[data-mark]').forEach(async (el) => { el.innerHTML = await (await fetch(el.dataset.mark)).text(); });
